@@ -1,0 +1,703 @@
+{
+  "release": "1.0.0",
+  "simulations": [
+    {
+      "rate": 120,
+      "collectAll": false,
+      "count": 500,
+      "failed": [],
+      "falls": 0,
+      "totalSeconds": 3801
+    },
+    {
+      "rate": 60,
+      "collectAll": false,
+      "count": 500,
+      "failed": [],
+      "falls": 0,
+      "totalSeconds": 3804
+    },
+    {
+      "rate": 120,
+      "collectAll": true,
+      "count": 500,
+      "failed": [],
+      "falls": 28,
+      "totalSeconds": 10400
+    },
+    {
+      "rate": 60,
+      "collectAll": true,
+      "count": 500,
+      "failed": [],
+      "falls": 27,
+      "totalSeconds": 10408
+    }
+  ],
+  "stressCycles": [
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    },
+    {
+      "geometries": 46,
+      "textures": 13,
+      "calls": 80,
+      "triangles": 82930,
+      "programs": 8,
+      "bodies": 6,
+      "colliders": 139
+    }
+  ],
+  "viewports": [
+    {
+      "key": "320x568",
+      "mode": "home",
+      "box": [
+        27,
+        176,
+        293,
+        409
+      ],
+      "hits": []
+    },
+    {
+      "key": "320x568",
+      "mode": "play",
+      "box": [
+        20,
+        137,
+        300,
+        410
+      ],
+      "hits": []
+    },
+    {
+      "key": "320x568",
+      "mode": "stick",
+      "box": [
+        20,
+        88,
+        300,
+        361
+      ],
+      "hits": []
+    },
+    {
+      "key": "320x568",
+      "mode": "left",
+      "box": [
+        20,
+        88,
+        300,
+        361
+      ],
+      "hits": []
+    },
+    {
+      "key": "360x800",
+      "mode": "home",
+      "box": [
+        8,
+        260,
+        352,
+        561
+      ],
+      "hits": []
+    },
+    {
+      "key": "360x800",
+      "mode": "play",
+      "box": [
+        21,
+        234,
+        339,
+        544
+      ],
+      "hits": []
+    },
+    {
+      "key": "360x800",
+      "mode": "stick",
+      "box": [
+        21,
+        185,
+        339,
+        495
+      ],
+      "hits": []
+    },
+    {
+      "key": "360x800",
+      "mode": "left",
+      "box": [
+        21,
+        185,
+        339,
+        495
+      ],
+      "hits": []
+    },
+    {
+      "key": "375x667",
+      "mode": "home",
+      "box": [
+        31,
+        207,
+        344,
+        481
+      ],
+      "hits": []
+    },
+    {
+      "key": "375x667",
+      "mode": "play",
+      "box": [
+        21,
+        162,
+        354,
+        486
+      ],
+      "hits": []
+    },
+    {
+      "key": "375x667",
+      "mode": "stick",
+      "box": [
+        21,
+        113,
+        354,
+        437
+      ],
+      "hits": []
+    },
+    {
+      "key": "375x667",
+      "mode": "left",
+      "box": [
+        21,
+        113,
+        354,
+        437
+      ],
+      "hits": []
+    },
+    {
+      "key": "390x844",
+      "mode": "home",
+      "box": [
+        9,
+        270,
+        381,
+        597
+      ],
+      "hits": []
+    },
+    {
+      "key": "390x844",
+      "mode": "play",
+      "box": [
+        22,
+        243,
+        368,
+        580
+      ],
+      "hits": []
+    },
+    {
+      "key": "390x844",
+      "mode": "stick",
+      "box": [
+        22,
+        194,
+        368,
+        531
+      ],
+      "hits": []
+    },
+    {
+      "key": "390x844",
+      "mode": "left",
+      "box": [
+        22,
+        194,
+        368,
+        531
+      ],
+      "hits": []
+    },
+    {
+      "key": "412x915",
+      "mode": "home",
+      "box": [
+        9,
+        297,
+        403,
+        642
+      ],
+      "hits": []
+    },
+    {
+      "key": "412x915",
+      "mode": "play",
+      "box": [
+        23,
+        268,
+        389,
+        626
+      ],
+      "hits": []
+    },
+    {
+      "key": "412x915",
+      "mode": "stick",
+      "box": [
+        23,
+        219,
+        389,
+        577
+      ],
+      "hits": []
+    },
+    {
+      "key": "412x915",
+      "mode": "left",
+      "box": [
+        23,
+        219,
+        389,
+        577
+      ],
+      "hits": []
+    },
+    {
+      "key": "430x932",
+      "mode": "home",
+      "box": [
+        10,
+        299,
+        420,
+        659
+      ],
+      "hits": []
+    },
+    {
+      "key": "430x932",
+      "mode": "play",
+      "box": [
+        24,
+        269,
+        406,
+        642
+      ],
+      "hits": []
+    },
+    {
+      "key": "430x932",
+      "mode": "stick",
+      "box": [
+        24,
+        220,
+        406,
+        593
+      ],
+      "hits": []
+    },
+    {
+      "key": "430x932",
+      "mode": "left",
+      "box": [
+        24,
+        220,
+        406,
+        593
+      ],
+      "hits": []
+    },
+    {
+      "key": "667x375",
+      "mode": "home",
+      "box": [
+        283,
+        55,
+        630,
+        356
+      ],
+      "hits": []
+    },
+    {
+      "key": "667x375",
+      "mode": "play",
+      "box": [
+        170,
+        34,
+        497,
+        349
+      ],
+      "hits": []
+    },
+    {
+      "key": "667x375",
+      "mode": "stick",
+      "box": [
+        170,
+        34,
+        497,
+        349
+      ],
+      "hits": []
+    },
+    {
+      "key": "667x375",
+      "mode": "left",
+      "box": [
+        170,
+        34,
+        497,
+        349
+      ],
+      "hits": []
+    },
+    {
+      "key": "844x390",
+      "mode": "home",
+      "box": [
+        398,
+        57,
+        759,
+        371
+      ],
+      "hits": []
+    },
+    {
+      "key": "844x390",
+      "mode": "play",
+      "box": [
+        252,
+        36,
+        592,
+        363
+      ],
+      "hits": []
+    },
+    {
+      "key": "844x390",
+      "mode": "stick",
+      "box": [
+        252,
+        36,
+        592,
+        363
+      ],
+      "hits": []
+    },
+    {
+      "key": "844x390",
+      "mode": "left",
+      "box": [
+        252,
+        36,
+        592,
+        363
+      ],
+      "hits": []
+    },
+    {
+      "key": "915x412",
+      "mode": "home",
+      "box": [
+        436,
+        60,
+        817,
+        391
+      ],
+      "hits": []
+    },
+    {
+      "key": "915x412",
+      "mode": "play",
+      "box": [
+        278,
+        38,
+        637,
+        383
+      ],
+      "hits": []
+    },
+    {
+      "key": "915x412",
+      "mode": "stick",
+      "box": [
+        278,
+        38,
+        637,
+        383
+      ],
+      "hits": []
+    },
+    {
+      "key": "915x412",
+      "mode": "left",
+      "box": [
+        278,
+        38,
+        637,
+        383
+      ],
+      "hits": []
+    },
+    {
+      "key": "768x1024",
+      "mode": "home",
+      "box": [
+        124,
+        282,
+        644,
+        737
+      ],
+      "hits": []
+    },
+    {
+      "key": "768x1024",
+      "mode": "play",
+      "box": [
+        40,
+        176,
+        728,
+        841
+      ],
+      "hits": []
+    },
+    {
+      "key": "768x1024",
+      "mode": "stick",
+      "box": [
+        40,
+        128,
+        728,
+        794
+      ],
+      "hits": []
+    },
+    {
+      "key": "768x1024",
+      "mode": "left",
+      "box": [
+        40,
+        128,
+        728,
+        794
+      ],
+      "hits": []
+    },
+    {
+      "key": "1024x768",
+      "mode": "home",
+      "box": [
+        413,
+        167,
+        994,
+        673
+      ],
+      "hits": []
+    },
+    {
+      "key": "1024x768",
+      "mode": "play",
+      "box": [
+        177,
+        71,
+        847,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1024x768",
+      "mode": "stick",
+      "box": [
+        177,
+        71,
+        847,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1024x768",
+      "mode": "left",
+      "box": [
+        177,
+        71,
+        847,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1366x768",
+      "mode": "home",
+      "box": [
+        595,
+        132,
+        1282,
+        728
+      ],
+      "hits": []
+    },
+    {
+      "key": "1366x768",
+      "mode": "play",
+      "box": [
+        348,
+        71,
+        1018,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1366x768",
+      "mode": "stick",
+      "box": [
+        348,
+        71,
+        1018,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1366x768",
+      "mode": "left",
+      "box": [
+        348,
+        71,
+        1018,
+        715
+      ],
+      "hits": []
+    },
+    {
+      "key": "1920x1080",
+      "mode": "home",
+      "box": [
+        836,
+        185,
+        1802,
+        1024
+      ],
+      "hits": []
+    },
+    {
+      "key": "1920x1080",
+      "mode": "play",
+      "box": [
+        488,
+        99,
+        1432,
+        1005
+      ],
+      "hits": []
+    },
+    {
+      "key": "1920x1080",
+      "mode": "stick",
+      "box": [
+        488,
+        99,
+        1432,
+        1005
+      ],
+      "hits": []
+    },
+    {
+      "key": "1920x1080",
+      "mode": "left",
+      "box": [
+        488,
+        99,
+        1432,
+        1005
+      ],
+      "hits": []
+    }
+  ]
+}

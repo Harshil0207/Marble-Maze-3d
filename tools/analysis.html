@@ -1,0 +1,32 @@
+<!doctype html><meta name="viewport" content="width=device-width"><title>Maze analysis</title>
+<style>body{background:#211710;color:#fff2d8;font:16px system-ui;max-width:960px;margin:auto;padding:18px}canvas{width:min(96%,580px)}button,input,a{padding:10px;color:#ffe098;background:#49311f;border:0;margin:4px}pre{float:right;font-size:13px}label{display:inline-block}</style>
+<h1>Campaign analysis</h1>
+Level <input type=number min=1 max=500 id=n value=1>
+<button id=easy>Lowest score</button><button id=review>Review flawless run</button><a download href="../docs/v3/difficulty.csv">CSV</a><a download href="../docs/v3/difficulty.json">JSON</a>
+<p><label><input id=route type=checkbox checked>Three-star walk</label><label><input id=edges type=checkbox>All links</label><label><input id=bounds type=checkbox>Ball clearance</label></p>
+<pre id=stats></pre><canvas width=800 height=800></canvas>
+<script type=module>
+import {generate,bore} from '../src/maze/generate.ts'
+const data=await (await fetch('../docs/v3/difficulty.json')).json()
+const c=document.querySelector('canvas').getContext('2d')
+function show(){
+ const r=data[n.value-1];if(!r)return
+ const m=generate(r.level)
+ stats.textContent=Object.entries(r).map(([k,v])=>k+'  '+String(v).slice(0,18)).join('\n')
+ c.setTransform(1240,0,0,1240,400,400);c.clearRect(-1,-1,2,2)
+ function line(ps,color,w){c.beginPath();for(let p of ps)c.lineTo(p.x,p.z);c.lineWidth=w;c.strokeStyle=color;c.stroke()}
+ for(const l of m.bounds){if(bounds.checked)line(l,'#58332a',.009+2*m.radius);line(l,'#cba066',.009)}
+ if(edges.checked)for(const e of new Set(m.graph.links.flat()))line(e.path,'#87bcea',.001)
+ if(route.checked){
+ let walk=[m.start]
+ for(let i of [m.key,...m.switches,...m.stars,m.goal].filter(i=>i>=0))walk.push(...m.graph.route(walk.at(-1),i,[...m.holes,...m.portals,...(i===m.goal?[]:[m.goal])]).slice(1))
+ line(m.graph.line(walk),'#f6cf56',.003)
+ }
+ for(let i of [...m.cuts,...m.stars,m.start,m.key,...m.switches].filter(i=>i>=0)){
+ let p=m.nodes[i];c.beginPath();c.arc(p.x,p.z,m.cuts.includes(i)?bore(m,i):.008,0,7);c.fillStyle=m.holes.includes(i)?'#ca4337':m.stars.includes(i)?'gold':i===m.start?'white':'#45d4b4';c.fill()
+ }
+}
+let current=0;easy.onclick=()=>{n.value=data.reduce((a,b)=>a.score<b.score?a:b).level;show()}
+review.onclick=()=>{const list=data.filter(r=>!r.perfectObserved);if(list.length)n.value=list[current++%list.length].level;show()}
+document.onchange=show;show()
+</script>

@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#241912"><title>Marble Maze 3D</title><link rel="manifest" href="./game.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./src/ui/style.css"></head>
+<body><canvas id="view" aria-label="3D wooden maze"></canvas><main id="ui">
+<section class="splash"><svg viewBox="0 0 100 100" class="emblem" aria-hidden="true">
+<defs><radialGradient id="metal" cx=".26" cy=".19" r=".91"><stop stop-color="#fff"/><stop offset=".35" stop-color="#bac9d8"/><stop offset=".48" stop-color="#fff"/><stop offset=".57" stop-color="#27212b"/><stop offset=".86" stop-color="#d8ad7f"/><stop offset="1" stop-color="#643920"/></radialGradient></defs>
+<g stroke="#ffcc59" stroke-width="5" fill="none" stroke-linecap="round"><path d="M50 9A41 41 0 1 0 91 50M50 28A22 22 0 1 1 28 50M50 9V28M28 50H9"/><path d="M50 45v10m-5-5h10"/></g>
+<circle r="8.7" fill="url(#metal)"><animateMotion path="M50 18A32 32 0 1 1 18 50A32 32 0 1 0 50 18" repeatCount="indefinite" dur="3s"/></circle></svg><h1>MARBLE<br>MAZE <b>3D</b></h1><progress class="load" aria-label="Loading game assets" value="0" max="6"></progress><p id="loading">Carving the maze…</p></section>
+</main><aside role="status"></aside><script type="module" src="./src/main.ts"></script></body></html>

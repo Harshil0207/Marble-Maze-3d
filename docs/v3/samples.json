@@ -1,0 +1,110 @@
+{
+  "results": [
+    {
+      "level": 1,
+      "setup": 75.69999999925494,
+      "medianRAF": 16.900000002235174,
+      "triangles": 125946,
+      "calls": 35
+    },
+    {
+      "level": 5,
+      "setup": 44.899999998509884,
+      "medianRAF": 16.700000002980232,
+      "triangles": 126754,
+      "calls": 35
+    },
+    {
+      "level": 10,
+      "setup": 36.900000002235174,
+      "medianRAF": 16.599999997764826,
+      "triangles": 123418,
+      "calls": 37
+    },
+    {
+      "level": 25,
+      "setup": 30.199999999254942,
+      "medianRAF": 16.600000001490116,
+      "triangles": 125742,
+      "calls": 37
+    },
+    {
+      "level": 50,
+      "setup": 35.30000000074506,
+      "medianRAF": 16.699999999254942,
+      "triangles": 135156,
+      "calls": 37
+    },
+    {
+      "level": 100,
+      "setup": 22.599999997764826,
+      "medianRAF": 16.5,
+      "triangles": 67814,
+      "calls": 41
+    },
+    {
+      "level": 150,
+      "setup": 46.900000002235174,
+      "medianRAF": 16.799999997019768,
+      "triangles": 130098,
+      "calls": 45
+    },
+    {
+      "level": 200,
+      "setup": 23.400000002235174,
+      "medianRAF": 16.600000001490116,
+      "triangles": 68124,
+      "calls": 41
+    },
+    {
+      "level": 250,
+      "setup": 38.20000000298023,
+      "medianRAF": 16.600000001490116,
+      "triangles": 154954,
+      "calls": 47
+    },
+    {
+      "level": 300,
+      "setup": 32.899999998509884,
+      "medianRAF": 16.599999997764826,
+      "triangles": 113924,
+      "calls": 67
+    },
+    {
+      "level": 350,
+      "setup": 53.80000000074506,
+      "medianRAF": 16.799999997019768,
+      "triangles": 163768,
+      "calls": 58
+    },
+    {
+      "level": 400,
+      "setup": 34.30000000074506,
+      "medianRAF": 16.599999997764826,
+      "triangles": 88770,
+      "calls": 46
+    },
+    {
+      "level": 450,
+      "setup": 36.80000000074506,
+      "medianRAF": 16.599999997764826,
+      "triangles": 146244,
+      "calls": 46
+    },
+    {
+      "level": 499,
+      "setup": 37.19999999925494,
+      "medianRAF": 16.600000001490116,
+      "triangles": 113384,
+      "calls": 70
+    },
+    {
+      "level": 500,
+      "setup": 25.899999998509884,
+      "medianRAF": 16.400000002235174,
+      "triangles": 105856,
+      "calls": 80
+    }
+  ],
+  "errors": []
+}

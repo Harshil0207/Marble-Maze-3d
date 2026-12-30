@@ -1,0 +1,34 @@
+{
+  "name": "marble-maze-3d",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0",
+    "playwright-core": "^1.57.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.0"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "build": "tsc --noEmit && vite build && node offline.mjs",
+    "test": "node tests/test.mjs",
+    "check": "tsc --noEmit",
+    "catalog": "node tools/catalog.mjs",
+    "standalone": "npm run check && node tools/standalone.mjs",
+    "test:browser": "node tests/browser.mjs && node tests/interactions.mjs && node tests/layout.mjs",
+    "test:static": "node tests/static.mjs",
+    "test:portable": "node tests/portable.mjs",
+    "test:stress": "node tests/stress.mjs 10",
+    "test:physics": "node tools/roll.mjs 1 500 120 && node tools/roll.mjs 1 500 60 && node tools/roll.mjs 1 500 120 stars && node tools/roll.mjs 1 500 60 stars"
+  },
+  "version": "1.0.0",
+  "description": "A tactile 3D wooden labyrinth with 500 reproducible boards.",
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}
