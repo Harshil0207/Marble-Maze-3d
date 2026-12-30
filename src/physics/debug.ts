@@ -1,11 +1,13 @@
 import * as T from 'three';
+import { CanvasRenderer } from '../art/CanvasRenderer.ts';
 import type { Game } from '../game/Game.ts';
 import { disposeTree } from '../art/Joinery.ts';
 
 // This module is only imported by the Vite development entry with ?debug.
 export function inspect(game: Game) {
-  let enabled = false,
-    last = -1;
+  const renderer = game.renderer;
+  if (renderer instanceof CanvasRenderer) return;
+  let enabled = false, last = -1;
   let overlay: T.Group | undefined;
   const hud = document.createElement('pre');
   hud.style.cssText =
@@ -32,7 +34,7 @@ export function inspect(game: Game) {
     const sim = game.sim,
       m = sim.maze;
     overlay = new T.Group();
-    game.renderer.tray!.base.add(overlay);
+    renderer.tray!.base.add(overlay);
     const lines = (p: Float32Array, color?: number, colors?: Float32Array) => {
       const g = new T.BufferGeometry();
       g.setAttribute('position', new T.BufferAttribute(p, 3));
@@ -78,7 +80,7 @@ export function inspect(game: Game) {
       ' m/s · ' +
       (1 / sim.world.timestep).toFixed() +
       ' Hz\n' +
-      game.renderer.gl.info.render.calls +
+      renderer.gl.info.render.calls +
       ' draws';
   };
   requestAnimationFrame(draw);

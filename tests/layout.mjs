@@ -19,7 +19,7 @@ const sizes = [
 ];
 const server = await createServer({ server: { port: 5282, host: '127.0.0.1', hmr: false } });
 await server.listen();
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const page = await browser.newPage({ hasTouch: true, deviceScaleFactor: 1 });
 const errors = [],
   measure = [];
@@ -48,6 +48,12 @@ try {
           g.s.controls = 1;
           g.s.left = mode === 'left';
           g.draw();
+        }
+        // The rim must fit in whole-board preview. Play deliberately follows the ball at 2.4x.
+        if(mode!=='home') {
+          if(g.input.view.scale!==2.4) throw Error('Missing follow zoom');
+          window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC'}));
+          if(g.input.view.scale!==1) throw Error('Missing board preview');
         }
         await document.fonts.ready;
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

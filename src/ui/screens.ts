@@ -1,5 +1,6 @@
 import { button, icon } from './icons.ts';
-import { modes, clock, totals, today, achievementInfo, prices } from '../game/save.ts';
+import {dailyLevel} from '../game/session.ts';
+import { modes, clock, totals, today, achievementInfo, prices, progress, modeLevel, activeStreak, dailyDates } from '../game/save.ts';
 import type { Award, Mode, Settings, Save, Category, Result } from '../game/save.ts';
 import type { Maze } from '../maze/generate.ts';
 import { worlds } from '../maze/math.ts';
@@ -85,13 +86,13 @@ export function hud(m: Maze, s: Settings, mode: Mode, run: number, turn: number)
     '</small></strong><div id="stars">' +
     stars(0) +
     '</div></div>' +
-    clockLabel +
+    '<div class="vitals">' + clockLabel + '<div id="lives" role="img"></div></div>' +
     '</div>' +
     button('restart', 'Restart') +
     '</header>' +
     '<div class="tip" id="tip"></div><div class="controls">' +
     (mode === 'hardcore' ? '' : button('hint', 'Hint')) +
-    button('camera', 'Camera') +
+    button('camera', 'Hold for full board') +
     button('controls', 'Controls') +
     (s.controls === 2 ? button('calibrate', 'Calibrate', 'aim') : '') +
     '</div>' +
@@ -110,10 +111,17 @@ export function pause(m: Maze, mode: Mode) {
       action('restart', 'Restart', false, 'restart') +
       action('controls', 'Controls', false, 'controls') +
       action('settings', 'Settings', false, 'settings') +
-      action('levels', 'Levels', false, 'levels') +
+      (mode==='daily' ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
       '</div>' +
       action('home', 'Main menu', false, 'home'),
   );
+}
+function modeStats(s:Save,mode:Mode) {
+  if(mode==='daily')return (s.records['daily:'+today()]?'Reward claimed':'100 coins available')+' · '+activeStreak(s)+'-day streak';
+  if(mode==='local')return s.duels+(s.duels===1?' match':' matches')+' completed';
+  if(mode==='endless')return 'Best sequence · '+s.longest;
+  const {wins,stars}=totals(s,1,500,mode);
+  return 'Level '+modeLevel(s,mode)+' · '+wins+' cleared · '+stars+' stars';
 }
 export function modesList(save: Save) {
   return panel(
@@ -128,8 +136,7 @@ export function modesList(save: Save) {
             name +
             '</strong><small>' +
             desc +
-            (id === 'endless' ? ' Best ' + save.longest + '.' : '') +
-            '</small></span>' +
+            '</small><b class="mode-stat">'+modeStats(save,id as Mode)+'</b></span>' +
             icon('next') +
             '</button>',
         )
@@ -146,54 +153,61 @@ export function daily(save: Save) {
     day: 'numeric',
     timeZone: 'UTC',
   });
+  const week=Array.from({length:7},(_,i)=>{
+    const d=day-6+i, win=!!save.records['daily:'+d];
+    const date=new Date(d*86400000);
+    return '<span class="'+(win?'won':'')+'" aria-label="'+date.toISOString().slice(0,10)+(win?' completed':' not completed')+'">'+
+      date.toLocaleDateString('en',{weekday:'short',timeZone:'UTC'})+'<b>'+ (win?'✓':date.getUTCDate())+'</b></span>';
+  }).join('');
+  const level=dailyLevel(day);
   return panel(
-    header('Daily Challenge', date) +
+    header('Daily Challenge', date+' · UTC') +
       '<div class="daily">' +
-      icon('daily') +
+      '<b>'+worlds[Math.floor((level-1)/50)]+' · Level '+level+'</b>' +
       '<strong>' +
-      (best ? 'Challenge complete' : 'Today’s reward ' + coin(100)) +
+      (best ? '100 coins claimed' : 'Today’s reward ' + coin(100)) +
       '</strong>' +
       (best
-        ? stars(best.stars) + '<p>Best ' + clock(best.time, true) + '</p>'
+        ? stars(best.stars) + '<p>Best ' + clock(best.time, true) + ' · Replay for a better score</p>'
         : '<p>Collect three stars or head straight for the flag.</p>') +
-      '<p>Daily streak · ' +
-      (save.lastDate >= day - 1 ? save.streak : 0) +
-      ' days</p></div>' +
+      '<div class="week">'+week+'</div><p>Streak · '+activeStreak(save,day)+(activeStreak(save,day)===1?' day':' days')+' · Best '+save.bestStreak+
+      '</p><small>'+dailyDates(save).length+(dailyDates(save).length===1?' challenge':' challenges')+' won · One reward per UTC day</small></div>' +
       action('mode:daily', best ? 'Play again' : 'Start challenge', true, 'play') +
-      '<small>New maze at midnight UTC</small>',
+      '<small>Next maze in <time id="reset-clock"></time> · Midnight UTC</small>',
   );
 }
-export function levelList(save: Save, world: number, selected: number, mode: Mode) {
-  const first = world * 50 + 1,
-    { wins, stars: count } = totals(save, first, first + 49);
+export function levelList(mode: Mode) {
   return panel(
     header('Level select', modes[mode][0]) +
-      '<div class="world">' +
-      (world ? button('prev', 'Previous world', 'prev') : '<span></span>') +
-      '<div class="preview"><canvas id="preview" width="240" height="176"></canvas><div><small>WORLD ' +
-      (world + 1) +
-      '</small><h3>' +
-      worlds[world] +
-      '</h3><p>' +
-      wins * 2 +
-      '% &nbsp; · &nbsp; ' +
-      icon('star') +
-      ' ' +
-      count +
-      '/150</p></div></div>' +
-      (world < 9 ? button('next', 'Next world', 'next') : '<span></span>') +
-      '</div>' +
-      '<div class="progress"><div style="width:' +
-      wins * 2 +
-      '%"></div></div>' +
-      (save.unlocked < first
-        ? '<small>Clear level ' + (first - 1) + ' to unlock this world.</small>'
-        : '') +
-      '<div class="tiles">' +
-      Array.from({ length: 50 }, (_, j) => {
+      '<div class="world">' + button('prev', 'Previous world') +
+      '<div class="preview" aria-live="polite"><span class="world-art"></span><div class="world-info"></div></div>' +
+      button('next', 'Next world') + '</div>' +
+      '<div class="progress"><div></div></div><small class="world-note"></small>' +
+      '<div class="tile-window"><div class="tiles"></div></div>', 'levels');
+}
+
+// This dialog stays mounted while browsing. Only the current world's data changes.
+export function updateWorld(root: HTMLElement, save: Save, world: number, direction: number, top?: number, mode:Mode='classic') {
+  const first = world * 50 + 1, selected = modeLevel(save,mode);
+  const available=Math.max(selected,save.unlocked);
+  const { wins, stars: count } = totals(save, first, first + 49, mode);
+  const preview = root.querySelector<HTMLElement>('.preview')!;
+  const art = preview.querySelector<HTMLElement>('.world-art')!;
+  const grid = root.querySelector<HTMLElement>('.tiles')!;
+  root.querySelector<HTMLButtonElement>('[data-act="prev"]')!.disabled = world === 0;
+  root.querySelector<HTMLButtonElement>('[data-act="next"]')!.disabled = world === worlds.length - 1;
+  art.style.backgroundPosition = (world % 5) * 25 + '% ' + Math.floor(world / 5) * 100 + '%';
+  preview.querySelector('.world-info')!.innerHTML = '<small>WORLD ' + (world + 1) +
+    '</small><h3>' + worlds[world] + '</h3><p>' + wins * 2 + '% &nbsp; · &nbsp; ' +
+    icon('star') + ' ' + count + '/150</p>';
+  root.querySelector<HTMLElement>('.progress div')!.style.transform = 'scaleX(' + wins / 50 + ')';
+  root.querySelector('.world-note')!.textContent = available < first
+    ? 'Clear level ' + (first - 1) + ' to unlock this world.'
+    : wins + ' of 50 levels cleared';
+  grid.innerHTML = Array.from({ length: 50 }, (_, j) => {
         const n = first + j,
-          best = save.records['classic:' + n],
-          locked = n > save.unlocked;
+          best = save.records[mode+':' + n],
+          locked = n > available;
         return (
           '<button data-act="level:' +
           n +
@@ -210,32 +224,32 @@ export function levelList(save: Save, world: number, selected: number, mode: Mod
           (locked ? icon('lock') : best ? stars(best.stars) : '') +
           '</button>'
         );
-      }).join('') +
-      '</div>',
-    'levels',
-  );
+      }).join('');
+  const current = grid.querySelector<HTMLElement>('.current');
+  grid.scrollTop = top ?? (current ? current.offsetTop - (grid.clientHeight - current.offsetHeight) / 2 : 0);
+  for (const part of [preview, grid]) {
+    part.getAnimations().forEach(animation => animation.cancel());
+    if (direction) part.animate([
+      { transform: 'translateX(' + direction * (part === grid ? 22 : 12) + 'px)', opacity: .78 },
+      { transform: 'none', opacity: 1 }
+    ], {duration: 240, easing:'cubic-bezier(.2,.75,.24,1)'});
+  }
 }
-export function medals(save: Save) {
-  const { wins, stars } = totals(save);
-  return panel(
-    header('Achievements', wins + ' / 500 cleared · ' + stars + ' stars') +
-      '<div class="list">' +
-      achievementInfo
-        .map(
-          ([name, desc], i) =>
-            '<div class="row ' +
-            (save.achievements.includes(i) ? 'earned' : '') +
-            '">' +
-            icon(save.achievements.includes(i) ? 'medal' : 'lock') +
-            '<span><strong>' +
-            name +
-            '</strong><small>' +
-            desc +
-            '</small></span></div>',
-        )
-        .join('') +
-      '</div>',
-  );
+export function medals(save: Save, pending=false) {
+  const stats=progress(save);
+  const {wins,stars}=totals(save);
+  const rows=achievementInfo.map(([name,desc],i)=>{
+    const earned=save.achievements.includes(i);
+    if(pending && earned)return '';
+    const {value,goal}=stats[i];
+    const status=earned?'Earned':value+' / '+goal+(i===3?'%':'');
+    return '<div class="row '+(earned?'earned':'')+'">'+icon(earned?'medal':'lock')+
+      '<span><strong>'+name+'</strong><small>'+desc+'</small><b class="mode-stat">'+status+
+      '</b><progress aria-label="'+name+'" value="'+value+'" max="'+goal+'"></progress></span></div>';
+  }).join('');
+  return panel(header('Achievements',save.achievements.length+' / '+achievementInfo.length+' earned · '+wins+' levels · '+stars+' stars')+
+    action('filterMedals',pending?'Show all':'Show unfinished')+
+    '<div class="list medals">'+(rows||'<strong>All achievements earned!</strong>')+'</div>');
 }
 export const catalog: Record<Category, [string, string[]]> = {
   skin: ['Marbles', skins],
@@ -346,7 +360,7 @@ function setting(
   return '<label class="field">' + label + input + '</label>';
 }
 export const cameras = ['Classic', 'Top view', 'Follow'];
-export function settings(s: Settings, controls: boolean, music: boolean) {
+export function settings(s: Settings, controls: boolean, music: boolean, fallback = false) {
   const controlFields =
     setting(s, 'controls', 'Control mode', ['Drag', 'Joystick', 'Motion']) +
     (s.controls === 2
@@ -379,14 +393,15 @@ export function settings(s: Settings, controls: boolean, music: boolean) {
           setting(s, 'vibrate', 'Haptic feedback')) +
       controlFields +
       (controls
-        ? '<p class="explain">Use WASD, arrow keys, mouse drag or a gamepad. Space levels the board. R restarts, H hints, C changes camera, Esc pauses, M toggles sound and F toggles fullscreen.</p>'
-        : setting(s, 'quality', 'Graphics', ['Low', 'Medium', 'High']) +
+        ? '<p class="explain">Pinch or hold the camera to see the whole board. Release to follow the marble. Each hole costs one heart. The third fall restarts the level. Use WASD, arrow keys, mouse drag or a gamepad. Space levels the board. R restarts, H hints, hold C or the camera button to preview the board, Esc pauses, M toggles sound and F toggles fullscreen.</p>'
+        : (fallback ? '<p class="explain">Canvas mode is active. Retrying 3D reloads the game and ends the current attempt.</p>' + action('retry3d','Retry 3D') : '') +
+          setting(s, 'quality', 'Graphics', ['Low', 'Medium', 'High']) +
           setting(s, 'adaptive', 'Automatic performance') +
           setting(s, 'reduced', 'Reduced motion') +
           setting(s, 'contrast', 'High contrast') +
           (document.fullscreenEnabled ? action('fullscreen', 'Toggle fullscreen', false, 'full') : '') +
           '<div class="pairs">' +
-          action('export', 'Export save') +
+          action('guide', 'How to play') + action('export', 'Export save') +
           action('import', 'Import save') +
           '</div>' +
           action('reset', 'Reset progress')) +
@@ -472,7 +487,7 @@ export function results(
           (end
             ? row('Sequence', String(failed ? run - 1 : run)) + row('Longest', String(save.longest))
             : '') +
-          (daily ? row('Streak', save.streak + ' days') : '') +
+          (daily ? row('Streak', save.streak + (save.streak===1?' day':' days')) + (!award?.coins ? row('Reward','Already claimed') : '') : '') +
           (award?.coins ? row('Coins', coin(award.coins)) : '')) +
       '</div>' +
       (award?.coins ? '<small>' + award.bonus.join(' · ') + '</small>' : '') +
@@ -488,7 +503,7 @@ export function results(
             : action('continue', end ? 'Next maze' : 'Next level', true, 'play')) +
       '<div class="pairs">' +
       (!failed ? action('restart', 'Replay', false, 'restart') : '') +
-      action('levels', 'Levels', false, 'levels') +
+      (daily ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
       '</div>' +
       (!failed && (daily || first || (m.level === 500 && !end))
         ? ''

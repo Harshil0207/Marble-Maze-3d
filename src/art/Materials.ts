@@ -5,6 +5,12 @@ export async function loadMaps(loaded: () => void) {
   const loader = new T.TextureLoader();
   const files = document.getElementById('local-maps');
   const bundled: Record<string, string> = files ? JSON.parse(files.textContent!) : {};
+  const art: Record<string, HTMLImageElement> = {};
+  const sprites = Promise.all(['oak-demo','polished','star-gold','socket'].map(async name=>{
+    const image = new Image();
+    image.src = bundled[name] ?? base + 'textures/' + name + '.webp';
+    try { await image.decode(); art[name]=image; } catch { /* procedural paint stays available */ }
+  }));
   const maps = await Promise.all(
     ['oak', 'oak-normal', 'oak-rough', 'bamboo', 'stone'].map(async (name, i) => {
       const t = await loader.loadAsync(bundled[name] ?? base + 'textures/' + name + '.webp');
@@ -31,7 +37,8 @@ export async function loadMaps(loaded: () => void) {
     }
   });
   satin.colorSpace = T.NoColorSpace;
-  return { satin, oak: maps[0], normal: maps[1], rough: maps[2], bamboo: maps[3], stone: maps[4] };
+  await sprites;
+  return { art, satin, oak: maps[0], normal: maps[1], rough: maps[2], bamboo: maps[3], stone: maps[4] };
 }
 export type Maps = Awaited<ReturnType<typeof loadMaps>>;
 // Analytic studio panorama. The warm lower hemisphere suggests the oak

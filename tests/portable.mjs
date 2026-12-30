@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 for (const channel of process.argv.slice(2).length ? process.argv.slice(2) : ['chrome']) {
-  const browser = await chromium.launch({ channel, args: ['--enable-unsafe-swiftshader'] });
+  const browser = await chromium.launch({ channel, args: ['--mute-audio'] });
   const page = await browser.newPage({ viewport: { width: 1080, height: 720 } });
   const problems = [];
   page.on('pageerror', (err) => problems.push(err.stack));

@@ -24,6 +24,7 @@ export class Renderer {
   target = new T.Vector3();
   eye = new T.Vector3();
   private intro = 0;
+  private framing = 0;
   private previewCache = new Map<number, HTMLCanvasElement>();
   private destination = new T.Vector3();
   private previous = new T.Vector3();
@@ -32,8 +33,22 @@ export class Renderer {
   constructor(canvas: HTMLCanvasElement, maps: Maps, stage: HTMLElement) {
     this.maps = maps;
     this.stage = stage;
+    // Try the full-quality path first. Browser-selected adapters can support
+    // WebGL 2 even when the high-performance or multisampled request fails.
+    let context: WebGL2RenderingContext | null = null;
+    const options: WebGLContextAttributes[] = [
+      { alpha:true, antialias:true, powerPreference:'high-performance' },
+      { alpha:true, antialias:false, powerPreference:'default', failIfMajorPerformanceCaveat:false },
+      { alpha:true, antialias:false, powerPreference:'low-power', stencil:false },
+    ];
+    for (const opt of options) {
+      try { context = canvas.getContext('webgl2', opt); } catch { continue; }
+      if (context && !context.isContextLost()) break;
+      context=null;
+    }
+    if (!context) throw Error('WebGL 2 context unavailable');
     const gl = (this.gl = new T.WebGLRenderer({
-      canvas,
+      canvas, context,
       alpha: true,
       antialias: true,
       powerPreference: 'high-performance',
@@ -142,7 +157,7 @@ export class Renderer {
     mode = 0,
     reduced = false,
     view = { scale: 1, x: 0, z: 0 },
-    started = true,
+    _started = true,
   ) {
     const t = this.tray;
     if (!t) return;
@@ -152,32 +167,32 @@ export class Renderer {
       follow = mode === 2 && !home;
     const angle = home ? 0.615 : mode === 1 ? 0.008 : follow ? 0.38 : 0.31;
     const grid = t.sim.maze.kind === 2 || t.sim.maze.kind >= 5;
-    const factor = home ? 1.04 : follow ? 0.66 : grid ? 1.15 : 1.07;
+    const factor = home ? 1.04 : grid ? 1.15 : 1.07;
     const fit = t.sim.maze.kind === 6 ? 1.34 : t.sim.maze.kind === 5 ? 1.1 : 1;
     const framed = fit === 1 ? diameter : Math.min(this.metrics.stageWidth, this.metrics.stageHeight * fit);
     const d =
       (0.628 * factor * height) / Math.max(1, framed) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.intro = Math.max(0, this.intro - dt * 1.75);
-    const scale = home ? 1 : Math.min(view.scale, follow ? 1.65 : 2.6);
+    const scale = home ? 1 : Math.min(view.scale, 2.6);
     const zoom = (reduced ? 1 : 1 + 0.14 * this.intro ** 2) / scale;
     this.destination.set(0, d * Math.cos(angle) * zoom, d * Math.sin(angle) * zoom);
     const smoothing = reduced || this.eye.length() === 0 ? 1 : 1 - Math.exp(-dt * 6.2);
     this.eye.lerp(this.destination, smoothing);
-    if (follow || (scale > 1 && started)) {
-      this.previous.copy(
-        t.marbles.find((_, i) => !t.sim.balls[i].docked)?.body.position ?? t.marbles[0].body.position,
-      );
-      this.previous.applyQuaternion(t.base.quaternion).multiplyScalar(0.84);
-    } else this.previous.set(0, 0, home ? 0.0 : 0.004);
-    if (scale > 1) {
-      const limit = started ? 0.09 / scale : 0.25;
-      this.previous.x += Math.max(-limit, Math.min(limit, view.x));
-      this.previous.z += Math.max(-limit, Math.min(limit, view.z));
+    // Keep full-board framing independent of the marble and the camera preset.
+    const weight = Math.min(1, (scale - 1) / 1.4);
+    const focus = weight * weight * (3 - 2 * weight);
+    this.framing += (focus - this.framing) * smoothing;
+    this.previous.set(0, 0, 0);
+    if (focus > 0) {
+      const ball = t.marbles.find((_, i) => !t.sim.balls[i].docked) ?? t.marbles[0];
+      this.previous.copy(ball.body.position);
+      this.previous.y = t.sim.maze.radius;
+      this.previous.applyQuaternion(t.base.quaternion).multiplyScalar(focus);
     }
-    this.target.lerp(this.previous, smoothing);
+    this.target.lerp(this.previous, reduced || !dt ? 1 : 1 - Math.exp(-dt * 12));
     this.camera.position.copy(this.eye).add(this.target);
     this.camera.lookAt(this.target);
-    this.camera.setViewOffset(width, height, width / 2 - cx, height / 2 - cy, width, height);
+    this.camera.setViewOffset(width, height, width / 2 - cx, height / 2 - cy - this.framing * this.metrics.stageHeight * 0.108, width, height);
     this.gl.render(this.scene, this.camera);
   }
 }

@@ -8,7 +8,7 @@ import { dist, clearance } from '../src/maze/math.ts';
 import { Physics } from '../src/physics/World.ts';
 import { Gravity } from '../src/physics/Gravity.ts';
 import { Session } from '../src/game/session.ts';
-import { empty, decode, reward, Store, buy, totals } from '../src/game/save.ts';
+import { empty, decode, reward, Store, buy, totals, progress, modeLevel, activeStreak, achievementInfo } from '../src/game/save.ts';
 import { normalize, rotateAxes } from '../src/input/Input.ts';
 await R.init();
 const flat = { x: 0, z: 0 },
@@ -329,7 +329,7 @@ test('all achievement thresholds are attainable without duplicate unlocks', () =
   for (let i = 1; i <= 7; i++) reward(s, 'daily', 10, 123, score, 100 + i, 20, false, 1);
   assert.deepEqual(
     [...s.achievements].sort((a, b) => a - b),
-    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
   assert.equal(s.unlocked, 500);
   assert.equal(totals(s).stars, 1500);
@@ -379,4 +379,72 @@ test('layout migration retains unlocks and rewards but starts a fresh clock', ()
   assert.equal(b.coins, a.coins);
   assert.equal(grant.best.time, 65);
   assert.equal(decode(JSON.stringify(b)).legacyTimes['classic:1'], 4);
+});
+
+for (const hz of [60, 120]) {
+  test('Three lives count individual holes and retain stars through respawns at ' + hz, () => {
+    for (const mode of ['classic','hardcore','perfect','endless','time','zen','expert','local','daily'])
+    for (const level of [3, 51, 201, 401, 500]) {
+      const g = new Session(level, mode, hz, Math.ceil(level/4), undefined, levelSeed(level));
+      const p = g.physics, m = p.maze, b = p.balls[0];
+      try {
+        g.started = true;
+        const events = [];
+        const tick = (frames) => {
+          for (let i = 0; i < frames; i++) g.update(1 / hz, flat, 14, e => events.push(e.type));
+        };
+        b.place(m.nodes[m.stars[0]], m.radius);
+        tick(5);
+        assert.equal(p.stars.size, 1);
+        for (let loss = 1; loss <= 3; loss++) {
+          b.place(m.nodes[m.holes[0]], m.radius);
+          tick(hz);
+          assert.equal(g.lives, 3 - loss);
+          assert.equal(events.filter(e => e === 'fall').length, loss);
+          assert.equal(events.filter(e => e === 'spawn').length, Math.min(2, loss));
+          assert.equal(p.stars.size, 1);
+          assert.equal(g.restartNeeded, loss === 3);
+        }
+      } finally { p.dispose(); }
+    }
+  });
+}
+
+test('All medals, thresholds, mode separation and legacy save migration', () => {
+  const s=empty(), score={stars:3,falls:0,time:8,remaining:12};
+  const grant=(mode,n,day=20000,duel=false)=>reward(s,mode,n,levelSeed(n),score,day,10,n===409,n,duel);
+  grant('local',1);
+  assert.equal(s.duels,0);
+  grant('local',1,20000,true);
+  for(const [mode,count] of Object.entries({zen:10,time:5,hardcore:5,expert:5,perfect:1,endless:5})){
+    for(let n=1;n<=count;n++)grant(mode,n);
+    if(mode!=='endless')assert.equal(modeLevel(s,mode),count+1);
+  }
+  assert.equal(s.unlocked,1);
+  assert.equal(s.coins,0);
+  for(let i=0;i<30;i++)grant('daily',1,20000+i);
+  assert.equal(s.coins,3000);
+  for(let n=1;n<=500;n++)grant('classic',n);
+  assert.equal(s.achievements.length,achievementInfo.length);
+  assert.equal(new Set(s.achievements).size,19);
+  assert.ok(progress(s).every(p=>p.goal===p.value));
+  assert.deepEqual(grant('classic',1).fresh,[]);
+  assert.deepEqual(decode(JSON.stringify(s)),s);
+  const legacy=decode(JSON.stringify({...s,achievements:[0,3,8,8,99],duels:undefined,bestStreak:undefined}));
+  assert.equal(legacy.bestStreak,30);
+  assert.ok(legacy.achievements.includes(11)&&!legacy.achievements.includes(18));
+});
+test('Daily replay improves records without reward or streak duplication, including late wins',()=>{
+  let s=empty();
+  const win=(day,time=28)=>reward(s,'daily',8,day*137,{stars:2,falls:1,time,remaining:10},day,40,false,1);
+  assert.equal(win(100).coins,100);
+  s=decode(JSON.stringify(s));
+  assert.equal(win(100,19).coins,0);
+  assert.equal(s.records['daily:100'].time,19);
+  assert.equal(activeStreak(s,102),0);
+  win(102);win(101);
+  assert.equal(s.lastDate,102);assert.equal(s.streak,3);
+  assert.equal(win(101).coins,0);assert.equal(s.coins,300);
+  win(105);assert.equal(s.streak,1);assert.equal(s.bestStreak,3);
+  assert.equal(s.unlocked,1);assert.equal(totals(s).wins,0);
 });

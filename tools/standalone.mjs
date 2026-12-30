@@ -16,11 +16,12 @@ const { output } = await build({
 const data = (filename, mime) =>
   'data:' + mime + ';base64,' + fs.readFileSync('public/' + filename, 'base64');
 const files = {};
-for (const name of ['oak', 'oak-rough', 'oak-normal', 'stone', 'bamboo', 'table'])
+for (const name of ['oak', 'oak-rough', 'oak-normal', 'stone', 'bamboo', 'table', 'oak-demo', 'polished', 'star-gold', 'socket'])
   files[name] = data('textures/' + name + '.webp', 'image/webp');
 let css = fs
   .readFileSync('src/ui/style.css', 'utf8')
   .replaceAll('/outfit-latin-wght-normal.woff2', data('outfit-latin-wght-normal.woff2', 'font/woff2'))
+  .replaceAll('url(/textures/worlds.webp)', 'url(' + data('textures/worlds.webp', 'image/webp') + ')')
   .replaceAll('url(/textures/table.webp)', 'var(--table-img)')
   .replaceAll('url(/textures/oak.webp)', 'var(--oak-img)');
 let html = fs
@@ -29,6 +30,7 @@ let html = fs
     '<link rel="manifest" href="./game.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png">',
     ''
   )
+  .replace('<body>', '<body><audio hidden preload="none" id="built-in-music" src="' + data('audio/woodland.mp3', 'audio/mpeg') + '"></audio>')
   .replaceAll('./mark.svg', data('mark.svg', 'image/svg+xml'))
   .replace('<link rel="stylesheet" href="./src/ui/style.css">', () => '<style>' + css + '</style>')
   .replace('<script type="module" src="./src/main.ts"></script>', () => {

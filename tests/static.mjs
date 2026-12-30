@@ -27,7 +27,7 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(file).pipe(res);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 375, height: 667 }, hasTouch: true });
 page.setDefaultTimeout(15000);
 page.on('pageerror', (e) => failures.push(e.stack));

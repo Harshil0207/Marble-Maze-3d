@@ -4,13 +4,13 @@ export type Mode =
   'classic' | 'time' | 'zen' | 'daily' | 'endless' | 'local' | 'expert' | 'hardcore' | 'perfect';
 export const modes: Record<Mode, [string, string]> = {
   expert: ['Expert', 'All three stars required. No checkpoints.'],
-  hardcore: ['Hardcore', 'One fall resets the board. No hints.'],
-  perfect: ['Perfect Run', 'All stars, zero falls and finish within par.'],
+  hardcore: ['Hardcore', 'Three lives. No hints or checkpoints.'],
+  perfect: ['Perfect Run', 'Collect all stars within par. Three lives, no checkpoints.'],
   classic: ['Classic Hard', 'Master 500 handcrafted and seeded puzzles.'],
   time: ['Time Attack', 'Beat the clock. Each star adds 5 seconds.'],
   zen: ['Zen', 'Roll at your own pace with a hidden clock.'],
   daily: ['Daily Challenge', 'One shared maze each day. Win 100 coins.'],
-  endless: ['Endless', 'Chain fresh mazes. A fall ends the run.'],
+  endless: ['Endless', 'Three lives per maze. Restart the same maze on the third fall.'],
   local: ['Local Challenge', 'Pass the device. Fastest adjusted time wins.'],
 };
 export const defaults = {
@@ -60,6 +60,9 @@ export function empty() {
     records: {} as Record<string, Personal>,
     achievements: [] as number[],
     streak: 0,
+    bestStreak: 0,
+    duels: 0,
+    bestPace: 0,
     lastDate: 0,
     longest: 0,
     selected: { skin: 0, finish: 0, table: 0, trail: 0, burst: 0 },
@@ -84,6 +87,9 @@ export function decode(raw: string): Save {
   d.coins = int(a.coins);
   d.streak = int(a.streak);
   d.lastDate = int(a.lastDate);
+  d.bestStreak = Math.max(d.streak,int(a.bestStreak));
+  d.duels = int(a.duels);
+  d.bestPace = int(a.bestPace,0,100);
   d.longest = int(a.longest);
   d.unlocked = Math.max(1, int(a.unlocked, 1, 500));
   if (a.settings && typeof a.settings === 'object') {
@@ -105,7 +111,7 @@ export function decode(raw: string): Save {
   }
   if (Array.isArray(a.achievements))
     d.achievements = [
-      ...new Set<number>(a.achievements.filter((i: number) => Number.isInteger(i) && i >= 0 && i < 10)),
+      ...new Set<number>(a.achievements.filter((i: number) => Number.isInteger(i) && i >= 0 && i < achievementInfo.length)),
     ];
   for (const c of categories) {
     if (Array.isArray(a.owned))
@@ -118,6 +124,7 @@ export function decode(raw: string): Save {
     for (const [id, value] of Object.entries(a.records)) {
       if (!/^(classic|zen|time|expert|perfect|hardcore):([1-9][0-9]{0,2})$|^daily:[0-9]{1,8}$/.test(id))
         continue;
+      if (!id.startsWith('daily:') && Number(id.split(':')[1]) > 500) continue;
       const v = value as Partial<Personal>;
       if (!v || !(typeof v.time === 'number' && Number.isFinite(v.time) && v.time > 0)) continue;
       const prior = num(a.legacyTimes?.[id]) || (int(v.version, 1) < generatorVersion ? v.time : 0);
@@ -131,6 +138,9 @@ export function decode(raw: string): Save {
         version: int(v.version, 1),
       };
     }
+  const dates = dailyDates(d);
+  if (dates.length) syncCalendar(d, dates);
+  grantMedals(d);
   return d;
 }
 export class Store {
@@ -169,7 +179,7 @@ export class Store {
 }
 export const today = () => Math.floor(Date.now() / 86400000);
 export const achievementInfo = [
-  ['First Roll', 'Complete level 1.'],
+  ['First Roll', 'Complete Classic level 1.'],
   ['Star Collector', 'Collect 30 Classic stars.'],
   ['Perfect Balance', 'Finish 10 Classic levels with no falls.'],
   ['Speed Master', 'Beat par by at least 20%.'],
@@ -179,13 +189,22 @@ export const achievementInfo = [
   ['Daily Master', 'Win on 7 consecutive days.'],
   ['Double Trouble', 'Solve a twin marble maze.'],
   ['Legend of the Labyrinth', 'Finish all 500 Classic levels.'],
+  ['Daily Debut', 'Complete a Daily Challenge.'],
+  ['Calendar Collector', 'Win on 30 different UTC dates.'],
+  ['Overtime', 'Finish five different Time Attack boards.'],
+  ['Still Waters', 'Complete ten different Zen levels.'],
+  ['Star Specialist', 'Clear five Expert levels with every star.'],
+  ['No Safety Net', 'Clear five Hardcore levels.'],
+  ['Against the Odds', 'Win a Perfect Run within par.'],
+  ['On a Roll', 'Clear five mazes in one Endless run.'],
+  ['Friendly Rivalry', 'Finish a two-player match.'],
 ];
-export function totals(save: Save, start = 1, end = 500) {
+export function totals(save: Save, start = 1, end = 500, mode:Mode='classic') {
   let stars = 0,
     wins = 0,
     clean = 0;
   for (let i = start; i <= end; i++) {
-    const best = save.records['classic:' + i];
+    const best = save.records[mode + ':' + i];
     if (best) {
       stars += best.stars;
       wins++;
@@ -193,6 +212,50 @@ export function totals(save: Save, start = 1, end = 500) {
     }
   }
   return { stars, wins, clean };
+}
+export function dailyDates(save: Save) {
+  return Object.keys(save.records).filter(id=>id.startsWith('daily:'))
+    .map(id=>Number(id.slice(6))).sort((a,b)=>a-b);
+}
+function syncCalendar(save:Save, dates=dailyDates(save)) {
+  let previous=-2, chain=0;
+  for(const date of dates){
+    chain=date===previous+1?chain+1:1;
+    save.bestStreak=Math.max(save.bestStreak,chain);
+    previous=date;
+  }
+  if(dates.length && previous>=save.lastDate){
+    save.streak=previous===save.lastDate?Math.max(save.streak,chain):chain;
+    save.lastDate=previous;
+  }
+}
+export const activeStreak=(s:Save,day=today())=>
+  s.lastDate===day || s.lastDate===day-1 ? s.streak : 0;
+export function modeLevel(s:Save,mode:Mode) {
+  if (mode==='classic' || mode==='local') return s.unlocked;
+  let next=1;
+  for (const key of Object.keys(s.records)) if(key.startsWith(mode+':'))
+    next=Math.max(next,Number(key.split(':')[1])+1);
+  return Math.min(500,next);
+}
+export function progress(s: Save) {
+  const classic=totals(s), days=dailyDates(s).length;
+  const values=[
+    Number(!!s.records['classic:1']),classic.stars,classic.clean,s.bestPace,
+    totals(s,1,50).wins,classic.wins,classic.wins,s.bestStreak,0,classic.wins,
+    days,days,totals(s,1,500,'time').wins,totals(s,1,500,'zen').wins,
+    totals(s,1,500,'expert').wins,totals(s,1,500,'hardcore').wins,
+    totals(s,1,500,'perfect').wins,s.longest,s.duels
+  ];
+  return [1,30,10,20,50,100,250,7,1,500,1,30,5,10,5,5,1,5,1].map((goal,i)=>({
+    goal,value:s.achievements.includes(i)?goal:Math.min(goal,values[i])
+  }));
+}
+function grantMedals(s:Save,twin=false) {
+  const fresh=progress(s).flatMap(({value,goal},i)=>
+    !s.achievements.includes(i) && (value>=goal || (i===8 && twin))?[i]:[]);
+  s.achievements.push(...fresh);
+  return fresh;
 }
 export function buy(save: Save, category: Category, index: number) {
   const id = category + index,
@@ -217,6 +280,7 @@ export function reward(
   par: number,
   two: boolean,
   run: number,
+  duelComplete = false,
 ) {
   const id = mode + ':' + (mode === 'daily' ? day : level);
   const best = save.records[id];
@@ -225,6 +289,7 @@ export function reward(
     !best || (!!current && (mode === 'time' ? score.remaining > best.remaining : score.time < best.time));
   const bonus: string[] = [];
   let coins = 0;
+  if (mode === 'local' && duelComplete) save.duels++;
   if (mode === 'endless') save.longest = Math.max(save.longest, run);
   else if (mode !== 'local') {
     save.records[id] = {
@@ -238,8 +303,12 @@ export function reward(
     if (mode === 'daily' && !best) {
       coins += 100;
       bonus.push('Daily win +100');
-      save.streak = day === save.lastDate + 1 ? save.streak + 1 : 1;
-      save.lastDate = day;
+      if(day>save.lastDate){
+        save.streak = day===save.lastDate+1 ? save.streak+1 : 1;
+        save.lastDate=day;
+      }
+      syncCalendar(save);
+      save.bestStreak=Math.max(save.bestStreak,save.streak);
     }
     if (mode === 'classic') {
       save.unlocked = Math.min(500, Math.max(save.unlocked, level + 1));
@@ -262,21 +331,8 @@ export function reward(
     }
   }
   save.coins += coins;
-  const { wins, stars, clean } = totals(save);
-  const granted = [
-    !!save.records['classic:1'],
-    stars >= 30,
-    clean >= 10,
-    score.time <= par * 0.8,
-    totals(save, 1, 50).wins === 50,
-    wins >= 100,
-    wins >= 250,
-    save.streak >= 7,
-    two,
-    wins === 500,
-  ];
-  const fresh = granted.flatMap((yes, i) => (yes && !save.achievements.includes(i) ? [i] : []));
-  save.achievements.push(...fresh);
+  if (par>0) save.bestPace=Math.max(save.bestPace,Math.floor(100*(1-score.time/par)+1e-8));
+  const fresh=grantMedals(save,two);
   return { record: record && !!best, coins, bonus, fresh, best: save.records[id] };
 }
 export type Award = ReturnType<typeof reward>;

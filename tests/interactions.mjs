@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const server = await createServer({ server: { port: 5284, host: '127.0.0.1', hmr: false } });
 await server.listen();
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const page = await browser.newPage({
   viewport: { width: 320, height: 568 },
   hasTouch: true,
@@ -73,8 +73,11 @@ try {
   });
   await go('resume');
   await go('restart');
-  await go('camera');
-  await go('camera');
+  await ui('camera').hover();
+  await page.mouse.down();
+  assert.equal(await page.evaluate(() => mazeGame.input.view.scale), 1);
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => mazeGame.input.view.scale), 2.4);
   await shot('follow');
   await go('pause');
   await go('levels');
@@ -88,7 +91,7 @@ try {
   await go('export');
   const save = await (await download).path();
   const data = JSON.parse(fs.readFileSync(save, 'utf8'));
-  assert.equal(data.settings.camera, 2);
+  assert.equal(data.settings.camera, 0); // Camera hold preserves the chosen angle.
   data.coins = 160;
   const chooser = page.waitForEvent('filechooser');
   await go('import');

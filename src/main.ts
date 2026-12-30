@@ -3,13 +3,19 @@ import { Game } from './game/Game.ts';
 import { loadMaps } from './art/Materials.ts';
 
 async function start() {
-  if (!window.WebGL2RenderingContext)
-    throw Error('This game needs WebGL 2. Enable hardware acceleration and retry.');
   const progress = document.querySelector('progress')!;
   const loaded = () => {
     progress.value += 1;
   };
-  const [maps] = await Promise.all([loadMaps(loaded), R.init().then(loaded)]);
+  const [maps] = await Promise.all([
+    loadMaps(loaded).catch(error => {
+      console.warn('Optional board textures failed to load', error);
+      return undefined;
+    }),
+    R.init().then(loaded).catch(error => {
+      throw Error('Physics could not start. Allow WebAssembly and refresh. ' + String(error));
+    }),
+  ]);
   document.querySelector('#loading')!.textContent = 'Polishing the marble…';
   const game = new Game(maps);
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) {
@@ -23,6 +29,9 @@ start().catch((error) => {
   console.error(error);
   const ui = document.querySelector('main')!;
   ui.innerHTML =
-    '<section class="dialog"><h2>Unable to start</h2><p>Check that WebGL 2 is enabled and game files are available.</p><button class="bar primary">Retry</button></section>';
+    '<section class="dialog"><h2>Unable to start</h2><p></p><button class="bar primary">Retry</button></section>';
+  ui.querySelector('p')!.textContent = error instanceof Error
+    ? error.message.slice(0, 220)
+    : 'The game could not load. Check the local server and refresh.';
   ui.querySelector('button')!.onclick = () => location.reload();
 });

@@ -3,7 +3,6 @@ import type { Settings } from '../game/save.ts';
 const commands: Record<string, string> = {
   KeyR: 'restart',
   KeyH: 'hint',
-  KeyC: 'camera',
   Escape: 'pause',
   KeyM: 'mute',
   KeyF: 'fullscreen',
@@ -30,10 +29,23 @@ export function rotateAxes(x: number, z: number, degrees: number) {
 export class Input {
   settings: Settings;
   view = { scale: 1, x: 0, z: 0 };
-  private fingers = new Map<number, PointerEvent>();
+  private fingers = new Set<number>();
+  private dragReady = 0;
+  private preview() {
+    this.release();
+    this.inspecting = true;
+    document.body.classList.add('previewing');
+    this.center(1);
+  }
+  private endPreview() {
+    if (!this.inspecting || this.fingers.size || this.keys.has('KeyC')) return;
+    this.inspecting = false;
+    document.body.classList.remove('previewing');
+    this.center(2.4);
+  }
   private inspecting = false;
-  center() {
-    this.view = { scale: 1, x: 0, z: 0 };
+  center(scale = 1) {
+    this.view = { scale, x: 0, z: 0 };
   }
   active = false;
   private padEnabled = true;
@@ -55,52 +67,33 @@ export class Input {
     this.notify = notify;
     this.changed = changed;
     const points = this.fingers;
-    const measure = () => {
-      const [a, b] = points.values();
-      return {
-        x: (a.clientX + b.clientX) / 2,
-        z: (a.clientY + b.clientY) / 2,
-        d: Math.max(10, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
-      };
-    };
+    // Latch preview until every participating pointer has gone away.
     window.addEventListener('pointerdown', (e) => {
-      if (
-        !this.active ||
-        e.pointerType !== 'touch' ||
-        points.size >= 2 ||
-        (e.target as Element).closest('button,a,input,select,label,.dialog,.tools,.tip,.controls')
-      )
-        return;
-      points.set(e.pointerId, e);
-      if (points.size === 2) {
-        this.release();
-        this.inspecting = true;
+      if (!this.active || e.button !== 0) return;
+      const target = e.target as Element;
+      const camera = target.closest('[data-act="camera"]');
+      if (!camera && e.pointerType !== 'touch') return;
+      if (!camera && !this.inspecting &&
+          target.closest('button,a,input,select,label,.dialog,.tools,.tip,.controls')) return;
+      points.add(e.pointerId);
+      if (camera || points.size >= 2 || this.inspecting) {
+        e.preventDefault();
+        this.preview();
+        for (const id of points) document.body.setPointerCapture(id);
       }
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (!points.has(e.pointerId)) return;
-      if (points.size !== 2) {
-        points.set(e.pointerId, e);
-        return;
-      }
-      const a = measure();
-      points.set(e.pointerId, e);
-      const b = measure(),
-        v = this.view;
-      v.scale = clamp((v.scale * b.d) / a.d, 1, 2.6);
-      const k = 0.65 / (Math.min(innerWidth, innerHeight) * v.scale);
-      v.x = clamp(v.x - (b.x - a.x) * k, -0.25, 0.25);
-      v.z = clamp(v.z - (b.z - a.z) * k, -0.25, 0.25);
     });
     const end = (e: PointerEvent) => {
       points.delete(e.pointerId);
-      if (!points.size) this.inspecting = false;
+      this.endPreview();
     };
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
+    window.addEventListener('lostpointercapture', e => {
+      if (e.target === document.body && !document.body.hasPointerCapture(e.pointerId)) end(e);
+    });
     window.addEventListener('pointerdown', (e) => {
       if (
-        !this.active ||
+        !this.active || this.inspecting ||
         this.pointer >= 0 ||
         !e.isPrimary ||
         e.button !== 0 ||
@@ -122,6 +115,8 @@ export class Input {
         stick.style.top = e.clientY + 'px';
         stick.hidden = false;
       }
+      // Give a second finger time to land before a drag can start the clock.
+      this.dragReady = e.pointerType === 'touch' ? performance.now() + 85 : 0;
       this.pointer = e.pointerId;
       document.body.setPointerCapture(this.pointer);
       this.move(e);
@@ -133,9 +128,18 @@ export class Input {
         this.release(evt === 'pointerup' && this.settings.hold && this.settings.controls === 0);
       });
     window.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest('select,input,textarea'))
+      const guide = document.querySelector<HTMLDialogElement>('#guide');
+      if (guide?.open) {
+        if (e.code === 'Escape') { e.preventDefault(); guide.close(); }
         return;
-      if (this.active && movement.includes(e.code)) {
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof Element && e.code !== 'Escape' && e.target.closest('select,input,textarea')))
+        return;
+      if (this.active && e.code === 'KeyC') {
+        e.preventDefault();
+        this.keys.add(e.code);
+        this.preview();
+      } else if (this.active && movement.includes(e.code)) {
         e.preventDefault();
         this.keys.add(e.code);
         if (e.code === 'Space') this.release();
@@ -148,7 +152,10 @@ export class Input {
         this.action(commands[e.code]);
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      this.endPreview();
+    });
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('orientationchange', () => {
       this.reset();
@@ -177,7 +184,7 @@ export class Input {
   reset() {
     this.keys.clear();
     this.fingers.clear();
-    this.inspecting = false;
+    this.endPreview();
     this.release();
   }
   orientation = () => screen.orientation?.angle ?? (window.orientation || 0);
@@ -251,7 +258,7 @@ export class Input {
   read() {
     const s = this.settings,
       k = this.keys;
-    if (this.inspecting || !this.active || k.has('Space')) return { x: 0, z: 0 };
+    if (this.inspecting || !this.active || performance.now() < this.dragReady || k.has('Space')) return { x: 0, z: 0 };
     const key = (a: string, b: string) => Number(k.has(a) || k.has(b));
     let x = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA'),
       z = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW');

@@ -1,8 +1,29 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover,user-scalable=no"><meta name="theme-color" content="#241912"><title>Marble Maze 3D</title><link rel="manifest" href="./game.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./src/ui/style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#241912"><title>Marble Maze 3D | Play 500 wooden labyrinth levels</title>
+<meta name="description" content="Play Marble Maze 3D in your browser. Roll through 500 wooden labyrinths, collect stars and try nine game modes, including a new Daily Challenge at midnight UTC.">
+<meta property="og:title" content="Marble Maze 3D">
+<meta property="og:type" content="website">
+<meta property="og:description" content="Explore 500 maze levels and nine game modes with touch or keyboard controls.">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"Marble Maze 3D","genre":"Puzzle","gamePlatform":["Web browser","Android"],"inLanguage":"en","description":"Roll a marble through wooden labyrinths in 500 Classic levels and nine game modes."}</script>
+<link rel="manifest" href="./game.webmanifest"><link rel="apple-touch-icon" href="./icon-180.png"><link rel="icon" href="./mark.svg"><link rel="stylesheet" href="./src/ui/style.css"></head>
 <body><canvas id="view" aria-label="3D wooden maze"></canvas><main id="ui">
 <section class="splash"><svg viewBox="0 0 100 100" class="emblem" aria-hidden="true">
 <defs><radialGradient id="metal" cx=".26" cy=".19" r=".91"><stop stop-color="#fff"/><stop offset=".35" stop-color="#bac9d8"/><stop offset=".48" stop-color="#fff"/><stop offset=".57" stop-color="#27212b"/><stop offset=".86" stop-color="#d8ad7f"/><stop offset="1" stop-color="#643920"/></radialGradient></defs>
 <g stroke="#ffcc59" stroke-width="5" fill="none" stroke-linecap="round"><path d="M50 9A41 41 0 1 0 91 50M50 28A22 22 0 1 1 28 50M50 9V28M28 50H9"/><path d="M50 45v10m-5-5h10"/></g>
 <circle r="8.7" fill="url(#metal)"><animateMotion path="M50 18A32 32 0 1 1 18 50A32 32 0 1 0 50 18" repeatCount="indefinite" dur="3s"/></circle></svg><h1>MARBLE<br>MAZE <b>3D</b></h1><progress class="load" aria-label="Loading game assets" value="0" max="6"></progress><p id="loading">Carving the maze…</p></section>
-</main><aside role="status"></aside><script type="module" src="./src/main.ts"></script></body></html>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+<h2 id="guide-title" tabindex="-1" autofocus>How to play Marble Maze 3D</h2>
+<p>Marble Maze 3D is a wooden labyrinth puzzle for browsers and Android. Guide the marble to the flag, avoid holes and collect stars. Classic Hard has 500 levels.</p>
+<h3>How do I steer?</h3>
+<p>Drag to tilt the board or use the arrow keys or WASD. Hold C or the camera button to see the entire board. Release to follow the marble again.</p>
+<h3>What happens when I fall?</h3>
+<p>Each maze starts with three lives. A hole costs one life. Keep your stars after the first two falls. The third restarts the maze from scratch.</p>
+<h3>Which modes can I play?</h3>
+<p>Choose Classic Hard, Zen, Time Attack, Expert, Hardcore, Perfect Run, Endless, Daily Challenge or Local Challenge. In Local Challenge two players take turns on one device.</p>
+<h3>How do Daily Challenge rewards work?</h3>
+<p>The first win for each UTC date earns 100 coins. Replay to improve your time. Win on consecutive days to extend your streak. A new maze opens at midnight UTC.</p>
+<h3>Where is my progress?</h3>
+<p>Progress stays in this browser or app when storage is available. Use Export save in Settings before switching devices or clearing data.</p>
+<form method="dialog"><button class="bar primary">Close guide</button></form></dialog>
+<noscript><style>main,canvas,#guide form{display:none}#guide{display:block}</style><p>Enable JavaScript to play Marble Maze 3D.</p></noscript><aside role="status"></aside><script type="module" src="./src/main.ts"></script></body></html>

@@ -1,3 +1,4 @@
+import { CanvasRenderer } from '../art/CanvasRenderer.ts';
 import { Renderer } from '../art/Renderer.ts';
 import type { Maps } from '../art/Materials.ts';
 import { AudioBus } from '../audio/Audio.ts';
@@ -5,7 +6,7 @@ import { Input } from '../input/Input.ts';
 import { Physics } from '../physics/World.ts';
 import type { GameEvent } from '../physics/World.ts';
 import { generate, levelSeed } from '../maze/generate.ts';
-import { Store, empty, buy, decode, reward, clock, achievementInfo, today } from './save.ts';
+import { Store, empty, buy, decode, reward, clock, achievementInfo, today, modeLevel } from './save.ts';
 import type { Mode, Category, Award, Settings, Result, Save } from './save.ts';
 import { Session } from './session.ts';
 import { home } from '../ui/icons.ts';
@@ -23,7 +24,7 @@ export class Game {
   ui = document.querySelector('main')!;
   stage = document.createElement('div');
   toast = document.querySelector('aside')!;
-  renderer: Renderer;
+  renderer: Renderer | CanvasRenderer;
   audio = new AudioBus(this.s);
   input: Input;
   sim!: Physics;
@@ -33,6 +34,7 @@ export class Game {
   stack: string[] = [];
   category: Category = 'skin';
   world = 0;
+  private worldScroll = new Map<number, number>();
   pickMode: Mode = 'classic';
   last = 0;
   private sceneTime = 0;
@@ -50,11 +52,21 @@ export class Game {
   private notified = false;
   private runningTime = 0;
   private hiddenTip = false;
-  constructor(maps: Maps) {
+  constructor(maps?: Maps) {
     this.stage.id = 'stage';
     document.body.append(this.stage);
     const canvas = document.querySelector('canvas')!;
-    this.renderer = new Renderer(canvas, maps, this.stage);
+    try {
+      if (!maps) throw Error('Graphics textures unavailable');
+      this.renderer = new Renderer(canvas, maps, this.stage);
+      canvas.dataset.renderer = 'webgl2';
+    } catch (reason) {
+      console.warn('Using Canvas 2D:', reason);
+      // A canvas with an attached WebGL context cannot acquire a 2D context.
+      const fresh = canvas.cloneNode(false) as HTMLCanvasElement;
+      canvas.replaceWith(fresh);
+      this.renderer = new CanvasRenderer(fresh, maps, this.stage);
+    }
     this.renderer.setQuality(this.s.quality);
     this.input = new Input(
       this.s,
@@ -92,6 +104,7 @@ export class Game {
     this.ui.addEventListener('pointerdown', (e) => {
       if (this.page === 'levels') this.touchStart = { x: e.clientX, y: e.clientY };
     });
+    this.ui.addEventListener('pointercancel', () => { this.touchStart = undefined; });
     this.ui.addEventListener('pointerup', (e) => {
       if (this.touchStart && this.page === 'levels') {
         const dx = e.clientX - this.touchStart.x,
@@ -183,6 +196,7 @@ export class Game {
   }
   start(level: number, mode: Mode, sequence = 1, first?: Result, seed?: number, day = today()) {
     this.input.reset();
+    const previousWorld = this.sim.maze.w;
     const game = new Session(
       level,
       mode,
@@ -192,17 +206,35 @@ export class Game {
       seed,
       day,
     );
+    if (previousWorld !== game.physics.maze.w && !this.s.reduced && !this.motionQuery.matches) {
+      const old = getComputedStyle(document.body, '::before');
+      const veil = document.createElement('div');
+      Object.assign(veil.style, {
+        position: 'fixed', inset: '-18%', pointerEvents: 'none', zIndex: '-1',
+        background: old.background, transform: old.transform,
+      });
+      document.body.prepend(veil);
+      const fade = veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 800, easing: 'ease-in-out' });
+      fade.onfinish = fade.oncancel = () => veil.remove();
+    }
     this.sim?.dispose();
     this.sim = game.physics;
     this.session = game;
     this.award = undefined;
-    this.input.center();
+    this.input.center(2.4);
+    this.retryDelay = 0.75;
     this.hintUntil = 0;
     this.runningTime = 0;
     this.hiddenTip = false;
     this.audio.rolling(0, 0);
     this.reloadArt();
     this.show('play');
+    if (!this.s.reduced && !this.motionQuery.matches) {
+      this.renderer.gl.domElement.animate([
+        {opacity: 0.18, transform:'translateY(12px) scale(.96)'},
+        {opacity: 1, transform:'none'}
+      ], {duration: 560, easing:'cubic-bezier(.2,.7,.2,1)'});
+    }
     if (this.s.controls === 2 && !this.input.sense) void this.input.choose(2);
   }
   show(name: string) {
@@ -232,10 +264,10 @@ export class Game {
     const m = this.sim.maze,
       g = this.session!;
     if (m.extra) return 'Dock both marbles at their matching flags';
-    if (g.mode === 'endless') return 'Keep rolling · One fall ends the run';
+    if (g.mode === 'endless') return 'Three lives per maze · Keep your streak';
     if (g.mode === 'expert') return 'Collect all three stars before docking';
-    if (g.mode === 'hardcore') return 'One fall resets this board';
-    if (g.mode === 'perfect') return 'All stars, zero falls, ' + this.sim.maze.target + ' seconds';
+    if (g.mode === 'hardcore') return 'Three lives · No hints or checkpoints';
+    if (g.mode === 'perfect') return 'Three lives · All stars in ' + this.sim.maze.target + ' seconds';
     if (g.mode === 'time') return 'Beat the clock · +5s per star';
     if (m.key >= 0)
       return m.switches.length
@@ -257,7 +289,7 @@ export class Game {
     if (m.rotor >= 0) return 'Wait for the red arm to sink';
     if (m.bridge >= 0) return 'Roll across the wooden bridge';
     if (m.level === 2) return 'Collect stars for bonus coins';
-    if (m.level === 3) return 'Avoid the holes · A fall adds 3s';
+    if (m.level === 3) return 'Each fall costs a heart and adds 3s';
     if (m.level === 9) return 'Blue checks mark safe respawn points';
     if (m.level > 3) return worlds[m.w] + ' · Par ' + clock(m.target);
     return (
@@ -266,9 +298,32 @@ export class Game {
         : this.s.controls === 1
           ? 'Use the joystick'
           : matchMedia('(pointer:coarse)').matches
-            ? 'Drag to tilt'
+            ? 'Drag to tilt · Hold camera to preview'
             : 'Drag or use arrow keys') + ' · Reach the flag'
     );
+  }
+  private motionQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  private retryDelay = 0;
+  private pendingMedals=false;
+  private shownDay=-1;
+  private lastCountdown=-1;
+  private dailyClock(){
+    const day=today();
+    if(this.shownDay!==day){this.draw();return;}
+    const seconds=Math.ceil(((day+1)*86400000-Date.now())/1000);
+    if(seconds===this.lastCountdown)return;
+    this.lastCountdown=seconds;
+    const text=String(Math.floor(seconds/3600)).padStart(2,'0')+':'+clock(seconds%3600);
+    const label=this.ui.querySelector('#reset-clock');
+    if(label && label.textContent!==text) label.textContent=text;
+  }
+  private drawLives() {
+    const g = this.session!, row = this.ui.querySelector('#lives');
+    if (!row) return;
+    row.setAttribute('aria-label', g.lives + ' of ' + g.maxLives + ' lives');
+    row.innerHTML = Array.from({ length: g.maxLives }, (_, i) =>
+      '<svg class="' + (i < g.lives ? 'full' : 'lost') + '" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21 2 11C-4 3 6-4 12 4 18-4 28 3 22 11Z"/></svg>'
+    ).join('');
   }
   private draw() {
     const p = this.page,
@@ -293,20 +348,21 @@ export class Game {
         html = screen.pause(this.sim.maze, g!.mode);
         break;
       case 'daily':
+        this.shownDay=today(); this.lastCountdown=-1;
         html = screen.daily(this.save);
         break;
       case 'modes':
         html = screen.modesList(this.save);
         break;
       case 'levels':
-        html = screen.levelList(this.save, this.world, this.save.unlocked, this.pickMode);
+        html = screen.levelList(this.pickMode);
         break;
       case 'settings':
       case 'controls':
-        html = screen.settings(s, p === 'controls', !!this.audio.track);
+        html = screen.settings(s, p === 'controls', !!this.audio.track, this.renderer instanceof CanvasRenderer);
         break;
       case 'medals':
-        html = screen.medals(this.save);
+        html = screen.medals(this.save,this.pendingMedals);
         break;
       case 'shop':
         html = screen.collection(this.save, this.category);
@@ -341,16 +397,29 @@ export class Game {
         );
         break;
     }
+    const active = document.activeElement as HTMLElement | null;
+    const preserve = this.ui.dataset.page === p && active && this.ui.contains(active);
+    this.ui.dataset.page = p;
     this.ui.innerHTML = html;
+    const panel = this.ui.querySelector<HTMLElement>('[role="dialog"]');
+    if (panel) {
+      panel.tabIndex = -1;
+      panel.setAttribute('aria-label',panel.querySelector('h2')?.textContent || p);
+      const replacement = preserve && (active.dataset.act || active.dataset.key)
+        ? Array.from(panel.querySelectorAll<HTMLElement>('[data-act],[data-key]')).find(el =>
+            el.dataset.act === active.dataset.act && el.dataset.key === active.dataset.key)
+        : undefined;
+      (replacement || panel).focus({preventScroll:true});
+    }
+    if(p==='daily')this.dailyClock();
     this.input.stick = document.querySelector('#stick') ?? undefined;
     if (p === 'levels') {
-      const current = this.ui.querySelector<HTMLElement>('.current');
-      if (current) current.scrollIntoView({ block: 'center' });
-      this.renderer.thumbnail(this.ui.querySelector('canvas')!, this.world);
+      screen.updateWorld(this.ui, this.save, this.world, 0, this.worldScroll.get(this.world),this.pickMode);
     }
     if (p === 'play') {
       this.last = 0;
       this.lastWatch = '';
+      this.drawLives();
       this.ui.querySelector('#stars')!.innerHTML = screen.stars(this.sim.stars.size);
       const label = this.ui.querySelector('#tip')!;
       label.textContent = this.tip();
@@ -387,11 +456,12 @@ export class Game {
       g = this.session,
       s = this.s;
     switch (a) {
+      case 'guide': document.querySelector<HTMLDialogElement>('#guide')?.showModal(); break;
       case 'start':
         this.start(this.save.unlocked, 'classic');
         break;
       case 'mode':
-        this.start(this.save.unlocked, v as Mode);
+        this.start(modeLevel(this.save,v as Mode), v as Mode);
         break;
       case 'pause':
         if (this.page === 'play') this.open('pause');
@@ -407,14 +477,18 @@ export class Game {
         if (this.page === 'ending') this.show('results');
         break;
       case 'restart':
+        if (g?.mode==='daily' && this.page==='results' && g.day!==today()){
+          this.open('daily');
+          break;
+        }
         if (g) {
           const replay = g.mode === 'local' && !!g.first && this.page !== 'results';
           this.start(
             g.level,
             g.mode,
-            1,
+            g.sequence,
             replay ? g.first : undefined,
-            g.mode === 'endless' ? undefined : g.seed,
+            g.seed,
             g.day,
           );
         }
@@ -449,16 +523,6 @@ export class Game {
             this.notify('Wait for the rotating arm to lower');
         }
         break;
-      case 'camera':
-        if (this.input.view.scale > 1) {
-          this.input.center();
-          this.notify('Zoom reset', 1);
-          break;
-        }
-        s.camera = (s.camera + 1) % 3;
-        this.persist();
-        this.notify(screen.cameras[s.camera], 1);
-        break;
       case 'mute':
         s.mute = !s.mute;
         this.audio.sync();
@@ -477,6 +541,10 @@ export class Game {
         break;
       case 'home':
         this.home();
+        break;
+      case 'filterMedals':
+        this.pendingMedals=!this.pendingMedals;
+        this.draw();
         break;
       case 'settings':
       case 'modes':
@@ -516,16 +584,26 @@ export class Game {
           g && ['time', 'local', 'zen', 'expert', 'perfect', 'hardcore'].includes(g.mode)
             ? g.mode
             : 'classic';
-        this.world = Math.floor((this.save.unlocked - 1) / 50);
+        this.worldScroll.clear();
+        this.world = Math.floor((modeLevel(this.save,this.pickMode) - 1) / 50);
         this.open('levels');
         break;
       case 'level':
-        if (+v <= this.save.unlocked) this.start(+v, this.pickMode);
+        if (+v <= Math.max(this.save.unlocked,modeLevel(this.save,this.pickMode))) this.start(+v, this.pickMode);
         break;
       case 'next':
-      case 'prev':
-        this.world = clamp(this.world + (a === 'next' ? 1 : -1), 0, 9);
-        this.draw();
+      case 'prev': {
+        const direction = a === 'next' ? 1 : -1;
+        const next = this.world + direction;
+        if (this.page !== 'levels' || next < 0 || next >= worlds.length) break;
+        this.worldScroll.set(this.world, this.ui.querySelector('.tiles')!.scrollTop);
+        this.world = next;
+        const still = this.s.reduced || this.motionQuery.matches;
+        screen.updateWorld(this.ui, this.save, next, still ? 0 : direction, this.worldScroll.get(next),this.pickMode);
+        break;
+      }
+      case 'retry3d':
+        location.reload();
         break;
       case 'music':
         void this.file(true);
@@ -557,7 +635,7 @@ export class Game {
         this.audio.sync();
         this.renderer.setQuality(this.s.quality);
         this.home();
-        this.notify(a === 'importYes' ? 'Save restored' : 'Progress reset');
+        this.notify(this.store.volatile ? 'Storage unavailable. Changes are temporary.' : a === 'importYes' ? 'Save restored' : 'Progress reset');
         break;
       }
     }
@@ -565,11 +643,13 @@ export class Game {
   private updateClock() {
     const g = this.session!;
     if (g.mode === 'zen') return;
-    const label = clock(g.mode === 'time' ? Math.ceil(g.remaining) : g.time);
+    const left=g.mode==='perfect'?Math.max(0,this.sim.maze.target-g.time):g.remaining;
+    const timed=g.mode==='time'||g.mode==='perfect';
+    const label = clock(timed ? Math.ceil(left) : g.time);
     if (label !== this.lastWatch) {
       this.ui.querySelector('#watch span')!.textContent = label;
       this.lastWatch = label;
-      if (g.mode === 'time') this.ui.querySelector('#watch')!.classList.toggle('urgent', g.remaining <= 10);
+      if (timed) this.ui.querySelector('#watch')!.classList.toggle('urgent', left <= 10);
     }
   }
   private event = (e: GameEvent) => {
@@ -579,8 +659,10 @@ export class Game {
     switch (type) {
       case 'fall':
         fx.fail(at);
+        this.drawLives();
+        if (this.session!.restartNeeded) this.notify('Out of lives · Try again', 0.72);
         this.input.release();
-        if (this.session!.mode !== 'endless' && this.session!.mode !== 'zen') this.notify('+3 seconds', 1);
+        if (this.session!.lives && this.session!.mode !== 'zen') this.notify('+3 seconds', 1);
         break;
       case 'star':
         this.ui.querySelector('#stars')!.innerHTML = screen.stars(amount);
@@ -626,6 +708,7 @@ export class Game {
         m.target,
         !!m.extra,
         g.sequence,
+        !!g.first,
       );
       this.persist();
       if (this.award.fresh.length)
@@ -648,6 +731,7 @@ export class Game {
       this.dirty = true;
     }
     if (this.visible) {
+      if(this.page==='daily')this.dailyClock();
       const playing = this.page === 'play',
         ending = this.page === 'ending';
       if (playing) {
@@ -661,11 +745,9 @@ export class Game {
         }
         const ball = this.sim.balls.find((b) => b.grounded && !b.docked);
         this.audio.rolling(ball?.speed ?? 0, this.sim.maze.w);
-        if (g.score && g.failed && g.mode === 'hardcore') {
-          this.start(g.level, g.mode);
-          return;
-        }
-        if (g.score) this.complete();
+        if (g.restartNeeded && (this.retryDelay -= Math.min(dt, 0.1)) <= 0) {
+          this.start(g.level, g.mode, g.sequence, g.first, g.seed, g.day);
+        } else if (g.score) this.complete();
       } else if (ending && (this.endDelay -= dt) <= 0) {
         this.show('results');
         if (this.award?.coins) this.audio.cue('reward');
@@ -685,7 +767,7 @@ export class Game {
           this.sceneTime,
           this.session?.alpha ?? 1,
           this.session ? this.s.camera : 0,
-          this.s.reduced,
+          this.s.reduced || this.motionQuery.matches,
           this.input.view,
           !!this.session?.started,
         );

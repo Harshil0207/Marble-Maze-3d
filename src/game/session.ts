@@ -4,6 +4,7 @@ import type { Point } from '../maze/math.ts';
 import { generate, levelSeed } from '../maze/generate.ts';
 import { today } from './save.ts';
 import type { Mode, Result } from './save.ts';
+export const dailyLevel=(day:number)=>8+((day*71)%292);
 export class Session {
   mode: Mode;
   day = today();
@@ -32,7 +33,7 @@ export class Session {
     this.first = first;
     this.level =
       mode === 'daily'
-        ? 8 + ((this.day * 71) % 292)
+        ? dailyLevel(this.day)
         : mode === 'endless'
           ? Math.min(500, sequence * 4)
           : level;
@@ -47,6 +48,13 @@ export class Session {
     if (['expert', 'perfect', 'hardcore'].includes(mode)) maze.checkpoint = -1;
     this.physics = new Physics(maze, frequency);
   }
+  readonly maxLives = 3;
+  get lives() {
+    return Math.max(0, this.maxLives - this.physics.falls);
+  }
+  get restartNeeded() {
+    return this.lives === 0;
+  }
   get time() {
     return this.elapsed + this.physics.falls * 3;
   }
@@ -57,7 +65,7 @@ export class Session {
     return this.carry / this.physics.world.timestep;
   }
   update(dt: number, input: Point, angle: number, handle: (event: GameEvent) => void) {
-    if (this.score) return;
+    if (this.score || this.restartNeeded) return;
     const sim = this.physics;
     if (!this.started) this.started = Math.hypot(input.x, input.z) > 0.06;
     if (!this.started) return;
@@ -69,10 +77,10 @@ export class Session {
       this.carry -= step;
       for (const event of sim.events) handle(event);
       sim.events.length = 0;
+      if (this.restartNeeded) { this.carry = 0; return; }
       this.failed =
         (this.mode === 'time' && !this.remaining) ||
-        (['endless', 'hardcore', 'perfect'].includes(this.mode) && sim.falls > 0) ||
-        (this.mode === 'perfect' && this.time >= sim.maze.target) ||
+        (this.mode === 'perfect' && this.time > sim.maze.target) ||
         (sim.won && ['expert', 'perfect'].includes(this.mode) && sim.stars.size !== 3);
       if (this.failed || sim.won) {
         this.score = {

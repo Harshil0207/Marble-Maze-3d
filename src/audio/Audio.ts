@@ -10,6 +10,19 @@ export class AudioBus {
   filter?: BiquadFilterNode;
   amount?: GainNode;
   track?: HTMLAudioElement;
+  private ambient?: GainNode;
+  private async startAmbient(c: AudioContext) {
+    const url = document.querySelector<HTMLAudioElement>('#built-in-music')?.src ?? './audio/woodland.mp3';
+    const data = await (await fetch(url)).arrayBuffer();
+    const source = c.createBufferSource();
+    source.buffer = await c.decodeAudioData(data);
+    source.loop = true;
+    this.ambient = c.createGain();
+    this.ambient.gain.value = 0;
+    source.connect(this.ambient).connect(c.destination);
+    source.start();
+    this.sync();
+  }
   song?: MediaElementAudioSourceNode;
   soundtrack?: GainNode;
   private resonance?: BiquadFilterNode;
@@ -52,12 +65,15 @@ export class AudioBus {
     this.bodyGain.gain.value = 0;
     this.roll.connect(this.resonance).connect(this.bodyGain).connect(this.master);
     this.roll.start();
+    void this.startAmbient(c).catch(() => console.warn("Music unavailable"));
     this.sync();
   }
   sync() {
     const s = this.settings;
     if (this.master && this.context)
       this.master.gain.setTargetAtTime(s.mute ? 0 : s.sfx, this.context.currentTime, 0.025);
+    if (this.ambient && this.context)
+      this.ambient.gain.setTargetAtTime(s.mute || this.track ? 0 : s.music, this.context.currentTime, 0.06);
     if (this.soundtrack && this.context)
       this.soundtrack.gain.setTargetAtTime(s.mute ? 0 : s.music, this.context.currentTime, 0.03);
     else if (this.track) {
@@ -94,6 +110,7 @@ export class AudioBus {
       URL.revokeObjectURL(this.track.src);
       this.track = undefined;
       this.name = '';
+      this.sync();
     }
   }
   background(hidden: boolean) {

@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 import fs from 'node:fs';
 const server = await createServer({ server: { port: 5283, host: '127.0.0.1', hmr: false } });
 await server.listen();
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chrome', args: ['--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 667, height: 375 }, hasTouch: true });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.stack));
