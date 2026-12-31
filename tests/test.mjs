@@ -8,7 +8,7 @@ import { dist, clearance } from '../src/maze/math.ts';
 import { Physics } from '../src/physics/World.ts';
 import { Gravity } from '../src/physics/Gravity.ts';
 import { Session } from '../src/game/session.ts';
-import { empty, decode, reward, Store, buy, totals, progress, modeLevel, activeStreak, achievementInfo } from '../src/game/save.ts';
+import { career, empty, decode, reward, Store, buy, totals, progress, modeLevel, activeStreak, achievementInfo } from '../src/game/save.ts';
 import { normalize, rotateAxes } from '../src/input/Input.ts';
 await R.init();
 const flat = { x: 0, z: 0 },
@@ -448,3 +448,112 @@ test('Daily replay improves records without reward or streak duplication, includ
   win(105);assert.equal(s.streak,1);assert.equal(s.bestStreak,3);
   assert.equal(s.unlocked,1);assert.equal(totals(s).wins,0);
 });
+
+test('Star Vault latches and lowers only after three stars, keeps original devices',()=>{
+  for(const hz of [60,120]){
+    const s=new Session(1,'classic',hz,1,undefined,undefined,20500,true),p=s.physics,m=p.maze;
+    assert.equal(p.locked,true);
+    for(const id of m.stars){
+      assert.ok(p.needed.includes(id));
+      p.balls[0].place(m.nodes[id],m.radius);
+      for(let i=0;i<hz/2;i++)p.step(flat);
+      assert.equal(p.locked,p.stars.size<3);
+    }
+    assert.equal(p.gateProgress,1);
+    assert.equal(p.events.filter(e=>e.type==='gate').length,1);
+    p.dispose();
+    const other=new Session(1,'daily',hz,1,undefined,undefined,20500,true);
+    assert.equal(other.physics.vault,false);other.physics.dispose();
+  }
+  for(let n=1;n<501;n+=50){
+    const m=generate(n),p=new Physics(m,120,true);
+    assert.deepEqual(p.needed,[...m.stars,...(m.key>=0?[m.key]:[]),...m.switches]);
+    p.dispose();
+  }
+});
+test('Vault economy, replay cap, XP milestone and save round trip',()=>{
+ const s=empty(),score={stars:3,time:12,remaining:0,falls:0};
+ assert.equal(buy(s,'trail',4),false);
+ const award=n=>reward(s,'classic',n,levelSeed(n),score,20817,20,false,1,false,true);
+ for(let n=1;n<=500;n+=50){
+   const first=award(n);
+   assert.ok(first.bonus.includes('Star Vault +'+(40+(n-1)/10)));
+   const repeat=award(n);assert.equal(repeat.coins,0);assert.equal(repeat.xp,0);
+ }
+ const before=s.coins;
+ assert.equal(buy(s,'trail',4),true);assert.equal(s.coins,before);
+ assert.equal(buy(s,'trail',3),true);assert.equal(s.coins,before-240);
+ const r=s.records['classic:1'];
+ s.ghosts.push({level:1,version:r.version,seed:r.seed,path:'abcd'},{level:1,version:r.version,seed:r.seed,path:'<bad'});
+ const d=decode(JSON.stringify(s));assert.equal(d.ghosts.length,1);
+ assert.deepEqual(d.vaults,s.vaults);assert.equal(d.selected.trail,3);
+ assert.deepEqual(career(d),career(s));
+});
+test('Ghost playback is visual only and does not advance without input',()=>{
+ const a=new Session(1,'classic',120),b=new Session(1,'classic',120);
+ b.replay='iiii'.repeat(30); b.update(.05,flat,14,()=>{});
+ assert.equal(b.physics.ghost,undefined);
+ for(let i=0;i<60;i++)for(const g of [a,b])g.update(1/120,right,14,()=>{});
+ assert.ok(b.physics.ghost);assert.deepEqual(a.physics.balls[0].current,b.physics.balls[0].current);
+ assert.equal(a.recording,b.recording);a.physics.dispose();b.physics.dispose();
+});test('exclusive marbles require earned medals, survive reload and preserve existing purchases',()=>{
+ const s=empty();s.coins=350;
+ assert.ok(buy(s,'skin',8));assert.equal(s.coins,90);
+ for(const id of [11,12])assert.ok(!buy(s,'skin',id));
+ for(let n=1;n<=10;n++)reward(s,'classic',n,levelSeed(n),{stars:3,time:35,falls:0,remaining:0},12,20,false,1);
+ const balance=s.coins;
+ for(const id of [11,12])assert.ok(buy(s,'skin',id));
+ assert.equal(balance,s.coins);
+ const copy=decode(JSON.stringify(s));
+ assert.equal(copy.selected.skin,12);
+ assert.ok(copy.owned.includes('skin8')&&copy.owned.includes('skin11'));
+ assert.ok(buy(copy,'skin',0));assert.equal(copy.coins,balance);
+});
+
+import {advance,collect,recordWin,monday,goals,calendar} from '../src/game/missions.ts';
+test('Monday calendar, seven successive days, weekly cosmetic replay and rollback',()=>{
+ let s=empty();
+ assert.equal(monday(20819),20815);
+ assert.ok(!buy(s,'skin',13)&&!buy(s,'trail',6));
+ for(let day=20815;day<20829;day++){
+   const week=Math.floor((day-20815)/7);
+   advance(s.missions,day);
+   if(day===monday(day))assert.deepEqual([s.missions.weekly,s.missions.chests,s.missions.calendar],[0,0,0]);
+   assert.ok(!collect(s,day,3));
+   const result={stars:3,falls:0,time:15,remaining:0};
+   recordWin(s.missions,day,'local',result);
+   assert.deepEqual(s.missions.counts,[0,0,0]);
+   for(const mode of ['classic','zen'])recordWin(s.missions,day,mode,result);
+   assert.deepEqual(s.missions.counts,goals(day).map(t=>t.goal));
+   for(const i of [0,1,2,3]){
+     assert.ok(collect(s,day,i));assert.ok(!collect(s,day,i));
+     s=decode(JSON.stringify(s));
+   }
+   for(const i of [4,5])if(day-monday(day)===i-4){
+     assert.ok(collect(s,day,i));assert.ok(!collect(s,day,i))
+   }
+   const before=JSON.stringify(s);
+   advance(s.missions,day-1);recordWin(s.missions,day-1,'zen',result);collect(s,day-1,0);
+   assert.equal(JSON.stringify(s),before);
+   if(day-monday(day)===6){
+     assert.equal(s.missions.calendar,127);
+     assert.equal(s.missions.xp,(week+1)*(95*7+225));
+     assert.equal(s.coins,(week+1)*(45*7+calendar.reduce((a,b)=>a+b)+180))
+   }
+ }
+ for(const item of ['skin13','trail6'])assert.equal(s.owned.filter(x=>x===item).length,1);
+ assert.ok(buy(s,'skin',13)&&buy(s,'trail',6));
+ assert.deepEqual(decode(JSON.stringify(s)).selected,s.selected);
+});
+
+import {FrameBudget} from '../src/game/FrameBudget.ts';
+test('adaptive quality filters stalls, steps down and recovers within preference',()=>{
+ const b=new FrameBudget()
+ let q=2
+ const tick=(n,dt,max=2)=>{for(let i=0;i<n;i++)q=b.sample(dt,q,max)}
+ tick(40,.5); tick(120,1/60);assert.equal(q,2)
+ b.reset();tick(51,.04);assert.equal(q,1)
+ tick(51,.04);assert.equal(q,0)
+ tick(200,1/60);assert.equal(q,0)
+ tick(2000,1/60,1);assert.equal(q,1)
+})

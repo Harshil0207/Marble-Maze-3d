@@ -11,6 +11,16 @@ export class AudioBus {
   amount?: GainNode;
   track?: HTMLAudioElement;
   private ambient?: GainNode;
+  private activity=.62;
+  private world=0;
+  private speedBand=-1;
+  adapt(stars:number,urgent:boolean,playing:boolean){
+    const level=playing?(urgent ? .6 : .76+stars*.08):.62;
+    if(level===this.activity)return;
+    this.activity=level;
+    if(this.ambient && this.context)this.ambient.gain.setTargetAtTime(
+      this.settings.mute || this.track?0:this.settings.music*level,this.context.currentTime,.45);
+  }
   private async startAmbient(c: AudioContext) {
     const url = document.querySelector<HTMLAudioElement>('#built-in-music')?.src ?? './audio/woodland.mp3';
     const data = await (await fetch(url)).arrayBuffer();
@@ -73,7 +83,7 @@ export class AudioBus {
     if (this.master && this.context)
       this.master.gain.setTargetAtTime(s.mute ? 0 : s.sfx, this.context.currentTime, 0.025);
     if (this.ambient && this.context)
-      this.ambient.gain.setTargetAtTime(s.mute || this.track ? 0 : s.music, this.context.currentTime, 0.06);
+      this.ambient.gain.setTargetAtTime(s.mute || this.track ? 0 : s.music*this.activity, this.context.currentTime, 0.06);
     if (this.soundtrack && this.context)
       this.soundtrack.gain.setTargetAtTime(s.mute ? 0 : s.music, this.context.currentTime, 0.03);
     else if (this.track) {
@@ -127,7 +137,10 @@ export class AudioBus {
     if (!this.roll || !this.filter || !this.amount || !this.context) return;
     const t = this.context.currentTime,
       v = clamp((speed - 0.009) / 0.37);
-    this.roll.playbackRate.setTargetAtTime(0.32 + v * 1.3, t, 0.052);
+    const band=Math.ceil(v*64);
+    if(this.world===w && this.speedBand===band)return;
+    this.world=w;this.speedBand=band;
+    this.roll.playbackRate.setTargetAtTime(0.32 + v * (1.15+w*.042), t, 0.052);
     this.filter.frequency.setTargetAtTime(
       (w === 4 ? 1050 : w === 3 || w === 6 ? 480 : 220) + v * 390,
       t,
@@ -176,7 +189,7 @@ export class AudioBus {
     switch (type) {
       case 'impact':
       case 'metal':
-        this.tap(0.28 * amount, type === 'metal' ? 440 : 158);
+        this.tap(.28*amount,(type==='metal'?440:158)*(.88+.23*amount+this.world*.019));
         this.tone(type === 'metal' ? 2120 : 1100, 0.036 * amount, 0.08);
         if (amount > 0.7) this.pulse(9);
         break;

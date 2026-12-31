@@ -74,7 +74,11 @@ export class Fixtures {
       cyl(root, p.dark, 0.018, 0.026, 0);
       cyl(root, p.rim, 0.017, 0.002, 0.013);
       torus(root, p.gold, 0.016, 0.001, 0.014);
-      const lock = m.key >= 0 ? p.bright : p.red;
+      const lock = sim.vault ? p.teal : m.key >= 0 ? p.bright : p.red;
+      if(sim.vault)for(let i=0;i<3;i++){
+        const a=i*Math.PI*2/3;
+        cyl(root,p.gold,.002,.001,.015,10,.012*Math.sin(a),.012*Math.cos(a));
+      }
       mesh(new T.BoxGeometry(0.013, 0.0018, 0.011), lock, root, 0, 0.014, 0.003);
       torus(root, lock, 0.0048, 0.0015, 0.014, 22, 0, -0.003);
       cyl(root, p.dark, 0.002, 0.001, 0.0153, 12, 0, 0.003);

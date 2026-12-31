@@ -237,7 +237,7 @@ try {
   assert.equal((await status()).streak, 1);
   await click('home');
   await click('skins');
-  await click('buy:1');
+  await click('inspect:1');await click('buy:1');
   assert.equal((await status()).coins, 85);
   await click('back');
   await click('modes');

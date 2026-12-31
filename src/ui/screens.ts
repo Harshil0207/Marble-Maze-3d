@@ -1,10 +1,13 @@
+import {display} from './showcase.ts';
 import { button, icon } from './icons.ts';
+import {rules} from '../maze/worldRules.ts';
+import {livingCount} from '../maze/living.ts';
 import {dailyLevel} from '../game/session.ts';
-import { modes, clock, totals, today, achievementInfo, prices, progress, modeLevel, activeStreak, dailyDates } from '../game/save.ts';
+import { career, modes, clock, totals, today, achievementInfo, prices, progress, modeLevel, activeStreak, dailyDates } from '../game/save.ts';
 import type { Award, Mode, Settings, Save, Category, Result } from '../game/save.ts';
 import type { Maze } from '../maze/generate.ts';
 import { worlds } from '../maze/math.ts';
-import { skins, colors, finishNames, finishes } from '../art/Materials.ts';
+import { skins, finishNames, finishes } from '../art/Materials.ts';
 
 export function action(id: string, label: string, primary = false, art = '') {
   return (
@@ -65,7 +68,7 @@ export function hud(m: Maze, s: Settings, mode: Mode, run: number, turn: number)
     '<div class="status"><div><strong>' +
     label +
     '<small class="rank">' +
-    (m.level === 500
+    (m.dials?'Living':m.level === 500
       ? 'Final'
       : m.level <= 25
         ? 'Hard'
@@ -103,20 +106,43 @@ export function hud(m: Maze, s: Settings, mode: Mode, run: number, turn: number)
     '><i></i></div>'
   );
 }
-export function pause(m: Maze, mode: Mode) {
+function vaultButton(m:Maze,s:Save,vault:boolean){
+  const time=s.vaults[m.level];
+  return '<button class="bar vault" data-act="vault">'+(vault?'Restart in Classic':
+    'Star Vault · '+(time?'Best '+clock(time,true):'3 stars · +'+(40+m.w*5)+' coins'))+'</button>';
+}
+export function pause(m: Maze, mode: Mode,vault:boolean,save:Save) {
   return panel(
     header('Paused', modes[mode][0] + ' · ' + worlds[m.w] + ' · ' + m.level, 'resume') +
-      action('resume', 'Resume', true, 'play') +
+      (mode==='classic'?'<div class="mechanic" style="--ink:'+rules[m.w][2]+'"><strong>'+rules[m.w][0]+'</strong><small>'+rules[m.w][1]+'</small></div>':'')+
+      action('resume', 'Resume', true, 'play') + (mode==='classic'?vaultButton(m,save,vault):'')+
       '<div class="pairs">' +
       action('restart', 'Restart', false, 'restart') +
       action('controls', 'Controls', false, 'controls') +
       action('settings', 'Settings', false, 'settings') +
-      (mode==='daily' ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
+      (mode==='living'?action('living','Labyrinths'):mode==='daily' ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
       '</div>' +
       action('home', 'Main menu', false, 'home'),
   );
 }
+export function labyrinths(save:Save){
+  const next=modeLevel(save,'living');
+  const wins=totals(save,1,livingCount,'living').wins;
+  const rows=Array.from({length:livingCount},(_,i)=>{
+    const n=i+1,r=save.records['living:'+n];
+    return '<button class="row" data-act="lab:'+n+'" '+(n>next?'disabled':'')+'><b>'+String(n).padStart(2,'0')+'</b>'+
+      '<span><strong>'+worlds[i]+'</strong><small>'+(r?'Best '+clock(r.time,true)+' · Replay':n===next?'First clear · 50 coins':'Complete labyrinth '+i)+'</small></span>'+
+      icon(n>next?'lock':r?'star':'play')+'</button>';
+  }).join('');
+  return panel(header('Living Labyrinth',wins+' / '+livingCount+' aligned')+
+    '<div class="dial-help"><svg viewBox="0 0 80 80" aria-hidden="true">'+
+    [33,24,15].map((r,i)=>'<circle cx="40" cy="40" r="'+r+'" fill="none" stroke="'+(i===1?'#83e2ca':'#ffd483')+'" stroke-width="5" stroke-linecap="round" stroke-dasharray="'+(2*Math.PI*r-19)+' 22" transform="rotate('+(i*115+40)+' 40 40)"/>').join('')+
+    '<circle cx="40" cy="40" r="5" fill="#83e2ca"/></svg><span><strong>Turn the rings</strong>Roll to each star. Your marble waits while the ring turns. Follow the opening inward to the flag.</span></div>'+
+    '<small>Three lives · Return to your last star after a fall.</small>'+
+    '<div class="list">'+rows+'</div>','labyrinths');
+}
 function modeStats(s:Save,mode:Mode) {
+  if(mode==='living')return totals(s,1,livingCount,'living').wins+' / '+livingCount+' aligned · 50 coins per first clear';
   if(mode==='daily')return (s.records['daily:'+today()]?'Reward claimed':'100 coins available')+' · '+activeStreak(s)+'-day streak';
   if(mode==='local')return s.duels+(s.duels===1?' match':' matches')+' completed';
   if(mode==='endless')return 'Best sequence · '+s.longest;
@@ -131,7 +157,7 @@ export function modesList(save: Save) {
         .map(
           ([id, [name, desc]]) =>
             '<button class="row" data-act="' +
-            (id === 'daily' ? 'daily' : 'mode:' + id) +
+            (id === 'living'?'living':id === 'daily' ? 'daily' : 'mode:' + id) +
             '"><span><strong>' +
             name +
             '</strong><small>' +
@@ -183,7 +209,7 @@ export function levelList(mode: Mode) {
       '<div class="preview" aria-live="polite"><span class="world-art"></span><div class="world-info"></div></div>' +
       button('next', 'Next world') + '</div>' +
       '<div class="progress"><div></div></div><small class="world-note"></small>' +
-      '<div class="tile-window"><div class="tiles"></div></div>', 'levels');
+      '<div class="map-tools"><select class="atlas-select" aria-label="Choose world"></select><button data-act="layout:map">Map</button><button data-act="layout:grid">Grid</button></div><div class="atlas" tabindex="0" aria-label="World map" role="region"></div><div class="tile-window"><div class="tiles"></div></div>', 'levels');
 }
 
 // This dialog stays mounted while browsing. Only the current world's data changes.
@@ -213,9 +239,9 @@ export function updateWorld(root: HTMLElement, save: Save, world: number, direct
           n +
           '" aria-label="Level ' +
           n +
-          (locked ? ', locked' : best ? ', ' + best.stars + ' stars' : '') +
+          (locked ? ', locked' : best ? ', ' + best.stars + ' stars' : '') + (mode==='classic' && save.vaults[n]?', Star Vault open':'')+
           '" class="' +
-          (n === selected ? 'current ' : '') +
+          (mode==='classic' && save.vaults[n]?'vaulted ':'')+ (n === selected ? 'current ' : '') +
           (best?.stars === 3 ? 'perfect' : '') +
           '" ' +
           (locked ? 'disabled' : '') +
@@ -237,29 +263,34 @@ export function updateWorld(root: HTMLElement, save: Save, world: number, direct
 }
 export function medals(save: Save, pending=false) {
   const stats=progress(save);
+  const c=career(save);
+  const rank='<div class="career"><div><b>Rank '+c.rank+'</b><span>'+c.xp+' XP</span></div>'+
+    '<progress aria-label="Rank progress" value="'+c.progress+'" max="250"></progress><small>'+
+    c.vaults+(c.vaults===1?' vault · ':' vaults · ')+(c.xp<500?(500-c.xp)+' XP to Prism trail':(250-c.progress)+' XP to next rank')+'</small></div>';
   const {wins,stars}=totals(save);
   const rows=achievementInfo.map(([name,desc],i)=>{
     const earned=save.achievements.includes(i);
     if(pending && earned)return '';
     const {value,goal}=stats[i];
+    if(i===1||i===2)desc+=' Unlocks '+(i===1?'Crystal':'Lava')+' in Marbles.';
     const status=earned?'Earned':value+' / '+goal+(i===3?'%':'');
     return '<div class="row '+(earned?'earned':'')+'">'+icon(earned?'medal':'lock')+
       '<span><strong>'+name+'</strong><small>'+desc+'</small><b class="mode-stat">'+status+
       '</b><progress aria-label="'+name+'" value="'+value+'" max="'+goal+'"></progress></span></div>';
   }).join('');
   return panel(header('Achievements',save.achievements.length+' / '+achievementInfo.length+' earned · '+wins+' levels · '+stars+' stars')+
-    action('filterMedals',pending?'Show all':'Show unfinished')+
+    rank+action('filterMedals',pending?'Show all':'Show unfinished')+
     '<div class="list medals">'+(rows||'<strong>All achievements earned!</strong>')+'</div>');
 }
 export const catalog: Record<Category, [string, string[]]> = {
   skin: ['Marbles', skins],
   finish: ['Boards', finishNames],
   table: ['Tables', ['Espresso', 'Mahogany', 'Slate', 'Midnight']],
-  trail: ['Trails', ['None', 'Honey', 'Mint']],
+  trail: ['Trails', ['None', 'Honey', 'Mint', 'Orchid', 'Prism','Signature','Comet']],
   burst: ['Sparks', ['Champagne', 'Rose gold', 'Aurora']],
 };
 const hex = (v: number) => '#' + v.toString(16).padStart(6, '0');
-export function collection(save: Save, cat: Category) {
+export function collection(save: Save, cat: Category,viewing=save.selected.skin) {
   const tabs = Object.entries(catalog)
     .map(
       ([id, [name]]) =>
@@ -279,7 +310,7 @@ export function collection(save: Save, cat: Category) {
       '</div><div class="tabs">' +
       tabs +
       '</div>' +
-      (cat === 'finish'
+      (cat==='skin'?display(save,viewing):(cat === 'finish'
         ? action(
             'autoTheme',
             save.customFinish ? 'Use world finishes' : 'World finishes selected',
@@ -289,26 +320,25 @@ export function collection(save: Save, cat: Category) {
       '<div class="goods">' +
       catalog[cat][1]
         .map((name, i) => {
+          const locked=cat==='trail' && (i===6||i===4 && career(save).xp<500);
           const price = prices[cat][i],
             own = save.owned.includes(cat + i),
             active = save.selected[cat] === i && (cat !== 'finish' || save.customFinish);
           const color =
-            cat === 'skin'
-              ? hex(colors[i])
-              : cat === 'finish'
+            cat === 'finish'
                 ? hex(finishes[i][1])
                 : cat === 'table'
                   ? ['#815034', '#9f452d', '#674f46', '#252235'][i]
                   : cat === 'burst'
                     ? ['#ffdc79', '#fd9783', '#88fff4'][i]
-                    : ['#614032', '#ffae29', '#62ffd7'][i];
+                    : ['#614032', '#ffae29', '#62ffd7','#dd92ff','#a0dcff','#f79b38','#55dfff'][i];
           return (
             '<button data-act="buy:' +
             i +
             '" class="' +
             (active ? 'chosen' : '') +
             '" ' +
-            (!own && price > save.coins ? 'disabled' : '') +
+            (!own && (locked || price > save.coins) ? 'disabled' : '') +
             '><i class="item ' +
             cat +
             '" style="--swatch:' +
@@ -316,12 +346,12 @@ export function collection(save: Save, cat: Category) {
             '"></i><strong>' +
             name +
             '</strong><small>' +
-            (active ? 'Selected' : own ? 'Select' : coin(price)) +
+            (active ? 'Selected' : own ? 'Select' : locked?(i===6?'3 missions this week':'500 XP'):!price?'Claim':coin(price)) +
             '</small></button>'
           );
         })
         .join('') +
-      '</div><small>Cosmetics leave physics unchanged.</small>',
+      '</div><small>Cosmetics leave physics unchanged.</small>'),
     'shop',
   );
 }
@@ -397,7 +427,7 @@ export function settings(s: Settings, controls: boolean, music: boolean, fallbac
         : (fallback ? '<p class="explain">Canvas mode is active. Retrying 3D reloads the game and ends the current attempt.</p>' + action('retry3d','Retry 3D') : '') +
           setting(s, 'quality', 'Graphics', ['Low', 'Medium', 'High']) +
           setting(s, 'adaptive', 'Automatic performance') +
-          setting(s, 'reduced', 'Reduced motion') +
+          setting(s, 'reduced', 'Reduced motion') + setting(s,'ghost','Classic ghost race') +
           setting(s, 'contrast', 'High contrast') +
           (document.fullscreenEnabled ? action('fullscreen', 'Toggle fullscreen', false, 'full') : '') +
           '<div class="pairs">' +
@@ -430,12 +460,14 @@ export function results(
   run: number,
   save: Save,
   failed: boolean,
+  vault=false,
 ) {
   const local = mode === 'local',
     end = mode === 'endless',
     daily = mode === 'daily',
     time = mode === 'time';
-  const title = failed
+  const last=mode==='living'?m.level===livingCount:m.level===500 && !end;
+  const title = mode==='living'?(last?'All rings mastered':'Labyrinth aligned'):vault?'Star Vault open':failed
     ? end
       ? 'Run ended'
       : mode === 'perfect' || mode === 'expert'
@@ -480,8 +512,8 @@ export function results(
           (time ? row('Time left', clock(score.remaining, true)) : '') +
           (award?.best
             ? row(
-                time ? 'Best left' : 'Personal best',
-                clock(time ? award.best.remaining : award.best.time, true),
+                time ? 'Best left' : vault?'Vault best':'Personal best',
+                clock(time ? award.best.remaining : vault?save.vaults[m.level]:award.best.time, true),
               )
             : '') +
           (end
@@ -490,6 +522,7 @@ export function results(
           (daily ? row('Streak', save.streak + (save.streak===1?' day':' days')) + (!award?.coins ? row('Reward','Already claimed') : '') : '') +
           (award?.coins ? row('Coins', coin(award.coins)) : '')) +
       '</div>' +
+      (award?.xp ? '<div class="xp-reward">'+(award.unlock?'Prism unlocked · ':award.rankUp?'Rank up · ':'')+'Rank '+award.rank+' · +'+award.xp+' XP</div>':'')+
       (award?.coins ? '<small>' + award.bonus.join(' · ') + '</small>' : '') +
       (award && !failed && mode === 'classic' && award.best?.stars < 3
         ? '<small>Find all three stars for 30 bonus coins.</small>'
@@ -498,14 +531,15 @@ export function results(
         ? action('pass', 'Pass to Player 2', true)
         : failed
           ? action('restart', 'Try again', true)
-          : daily || local || (m.level === 500 && !end)
+          : daily || local || last
             ? action('home', 'Main menu', true)
             : action('continue', end ? 'Next maze' : 'Next level', true, 'play')) +
       '<div class="pairs">' +
       (!failed ? action('restart', 'Replay', false, 'restart') : '') +
-      (daily ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
+      (mode==='living'?action('living','Labyrinths'):daily ? action('daily','Daily history',false,'daily') : action('levels', 'Levels', false, 'levels')) +
       '</div>' +
-      (!failed && (daily || first || (m.level === 500 && !end))
+      (mode==='classic'&&!vault?vaultButton(m,save,false):'')+
+      (!failed && (daily || first || last)
         ? ''
         : action('home', 'Home', false, 'home')),
     'results',

@@ -39,6 +39,7 @@ const colorful: Record<string, string> = {
       )
       .join('') +
     '</g>',
+  missions:'<path fill="#e59832" stroke="#6b310e" stroke-width="3" d="M5 22Q5 9 14 9h20q9 0 9 13v17H5z"/><path stroke="#783410" stroke-width="5" d="M5 23h38"/><path stroke="#fff391" stroke-width="4" d="M13 11v27m22 0V11"/><rect x="19" y="19" width="10" height="11" rx="2" fill="#ffea6d"/><circle cx="24" cy="24" r="2" fill="#783410"/>',
   daily:
     '<rect x="5" y="8" width="38" height="35" rx="7" fill="#ffc884"/><rect x="5" y="7" width="38" height="33" rx="7" fill="#fff2cf"/><path fill="#ef6652" d="M5 18v-5q0-6 6-6h26q6 0 6 6v5z"/><path d="M15 5v6M33 5v6" stroke-width="5" stroke="#ffe8be" stroke-linecap="round"/><path d="M24 19l3 6 7 1-5 5 1 6-6-3-6 3 1-6-5-5 7-1z" fill="#f4a621"/>',
   modes:
@@ -88,6 +89,7 @@ export function home(level: number, coins: number, sound: boolean) {
     [
       ['levels', 'Levels'],
       ['daily', 'Daily'],
+      ['missions','Missions'],
       ['modes', 'Modes'],
     ]
       .map(([id, label]) => '<button data-act="' + id + '">' + icon(id) + label + '</button>')

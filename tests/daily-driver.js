@@ -94,7 +94,7 @@
  verify(g.save.bestStreak===7,'best streak');
  home();click('medals');verify(document.querySelectorAll('.medals .row').length===19,'medal count');
  click('filterMedals');verify(!document.querySelector('.medals .earned'),'filter');await snap('medals');
- home();click('modes');verify(document.querySelectorAll('.list .row').length===9,'modes');await snap('modes');
+ home();click('modes');verify(document.querySelectorAll('.list .row').length===10,'modes');await snap('modes');
  for(const mode of ['zen','time','local','endless','hardcore','expert','perfect','classic']){
    home();click('modes');click('mode:'+mode);verify(g.session.mode===mode&&g.session.lives===3,'mode '+mode);
    verify(!!document.querySelector('#watch')===(mode!=='zen'),'watch '+mode);
@@ -130,5 +130,30 @@
    if(mode!=='classic')verify(g.save.unlocked===1&&g.save.coins===900,'progress leaked '+mode);
    log('MODE PASS '+mode);
  }
+ home();g.s.reduced=false;g.s.ghost=true;
+ verify(stored().ghosts[0].path.length>10,'saved ghost');
+ g.start(1,'classic');
+ verify(g.session.replay,'ghost loaded');
+ g.session.update(.125,{x:.3,z:0},14,g.event);
+ verify(g.sim.ghost,'ghost playback');
+ click('pause');click('vault');
+ verify(g.sim.vault && g.sim.locked && g.sim.needed.length===3,'vault lock');
+ click('restart');verify(g.sim.vault,'vault restart');
+ window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC'}));
+ await wait(700);await snap('vault');
+ window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyC'}));
+ const coins=g.save.coins;
+ solve();await until(()=>g.page==='results');
+ verify(g.save.vaults[1] && g.save.coins>=coins+40 && g.award.xp>=75,'vault reward');
+ await snap('vault-win');
+ click('restart');solve();await until(()=>g.page==='results');
+ verify(!g.award.bonus.some(b=>b.includes('Vault')) && g.award.xp===0,'vault replay');
+ home();click('medals');verify(document.querySelector('.career'),'career');
+ await snap('career');
+ home();click('skins');click('cat:trail');click('buy:3');
+ verify(stored().selected.trail===3,'trail buy');
+ click('buy:4');verify(stored().selected.trail===4,'prism claim');
+ await snap('prism');
+ log('VAULT GHOST XP SHOP PASS');
  log('PASS daily replay reload streak gap rollover modes achievements');
 })().catch(e=>console.error('MAZEQA FAILED '+e.message+' '+e.stack?.slice(0,180)));

@@ -1,6 +1,7 @@
 // Deterministic headless playability probe. Changes tilt only, never poses,
 // velocity, collisions or hazards. Both balls always share a single input.
 import R from '@dimforge/rapier3d-compat';
+import {livingMaze} from '../src/maze/living.ts';
 import { Physics } from '../src/physics/World.ts';
 import { generate } from '../src/maze/generate.ts';
 import { samples, dist } from '../src/maze/math.ts';
@@ -9,20 +10,21 @@ const [first = '1', last = first, hz = '120', stars = 'no'] = process.argv.slice
 const fail = [],
   trials = [];
 for (let n = Number(first); n <= Number(last); n++) {
-  const m = generate(n),
-    p = new Physics(m, Number(hz));
+  const m = stars==='living'?livingMaze(n):generate(n),
+    p = new Physics(m, Number(hz), stars==='vault',stars!=='living');
   let path = [],
     j = 0,
     i = 0,
     idle = 0,
-    ball = p.balls[0],
+    ball = (m.extra && m.bridge>=0 && stars!=='no') ? p.balls[1] : p.balls[0],
     plan = true,
     reason = '';
   for (; i < Number(hz) * 300 && !p.won; i++) {
     if (ball.docked) {
-      ball = p.balls[1];
+      ball = p.balls.find(b=>!b.docked);
       plan = true;
     }
+    if (p.turning>=0){p.step({x:0,z:0});continue;}
     if (ball.down > 0) {
       p.step({ x: 0, z: 0 });
       continue;
@@ -37,6 +39,13 @@ for (let n = Number(first); n <= Number(last); n++) {
         ball === p.balls[0]
           ? [...(stars === 'stars' ? m.stars.filter((id) => !p.stars.has(id)) : []), ...p.needed, ball.goal]
           : [ball.goal];
+      // Visit the near bank before committing to a collapsing bridge.
+      if(m.bridge>=0 && orders.length>1){
+        const bank=id=>m.graph.route(at,id,[...m.holes,m.bridge]).length?0:1;
+        const goal=orders.pop();
+        orders.sort((a,b)=>bank(a)-bank(b));
+        orders.push(goal);
+      }
       const line = [at];
       for (const dest of orders) {
         const route = m.graph.route(line.at(-1), dest, [
@@ -76,7 +85,7 @@ for (let n = Number(first); n <= Number(last); n++) {
       break;
     }
   }
-  if (!p.won || (stars === 'stars' && p.stars.size !== 3)) {
+  if (p.falls>=3 || !p.won || (stars !== 'no' && p.stars.size !== 3)) {
     fail.push(n);
     console.log(
       'Stopped',
@@ -104,5 +113,5 @@ console.log(
     totalSeconds: Math.round(trials.reduce((s, t) => s + t[3], 0)),
   })
 );
-(await import('node:fs')).writeFileSync('qa/trials'+hz+stars+'.json',JSON.stringify(trials));
+(await import('node:fs')).writeFileSync('qa/trials'+hz+stars+(first==='1'&&last==='500'?'':'-'+first+'-'+last)+'.json',JSON.stringify(trials));
 process.exitCode = fail.length ? 1 : 0;

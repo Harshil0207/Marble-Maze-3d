@@ -1,0 +1,24 @@
+// Pure parameter probes. No AudioContext, output device or media playback.
+import assert from 'node:assert/strict';
+import {AudioBus} from '../src/audio/Audio.ts';
+import {defaults} from '../src/game/save.ts';
+const bus=new AudioBus({...defaults,music:1,vibrate:false});
+const parameter=()=>({events:[],setTargetAtTime(value){this.events.push(value)}});
+bus.context={currentTime:0};
+bus.ambient={gain:parameter()};
+bus.master={gain:parameter()};
+bus.sync();
+bus.adapt(0,false,true);bus.adapt(3,false,true);bus.adapt(3,true,true);bus.adapt(0,false,false);
+assert.deepEqual(bus.ambient.gain.events,[.62,.76,1,.6,.62]);
+bus.settings.mute=true;bus.sync();bus.adapt(2,false,true);
+assert.equal(bus.master.gain.events.at(-1),0);
+assert.equal(bus.ambient.gain.events.at(-1),0);
+bus.roll={playbackRate:parameter()};bus.filter={frequency:parameter()};bus.amount={gain:parameter()};
+bus.rolling(.18,0);bus.rolling(.18,0);bus.rolling(.18,4);bus.rolling(0,4);
+assert.equal(bus.roll.playbackRate.events.length,3);
+assert.notEqual(...bus.roll.playbackRate.events.slice(0,2));
+assert.equal(bus.amount.gain.events.at(-1),0);
+const hits=[];bus.tap=(v,p)=>hits.push([v,p]);bus.tone=()=>{};
+bus.cue('impact',.2);bus.cue('impact',.6);bus.cue('metal',.6);
+assert.ok(hits[1][0]>hits[0][0] && hits[1][1]>hits[0][1] && hits[2][1]>hits[1][1]);
+console.log('PASS adaptive gain, mute, world and speed changes, rolling stop, impact dynamics');

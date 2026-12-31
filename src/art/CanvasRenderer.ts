@@ -1,3 +1,6 @@
+import {hue,sphere,featured} from './Jewels.ts';
+import {drawFields} from './Habitat.ts';
+import {rules} from '../maze/worldRules.ts';
 import type { Physics } from '../physics/World.ts';
 import { bore, hintPath } from '../maze/generate.ts';
 import { colors, finishes } from './Materials.ts';
@@ -20,6 +23,7 @@ function disk(c:CanvasRenderingContext2D,p:Point,r:number,fill:string|CanvasGrad
 
 // Board geometry is rasterized once. Moving pieces read the live Rapier scene.
 export class CanvasRenderer {
+  victory=0;
   quality=1;
   gl:{domElement:HTMLCanvasElement};
   private ctx:CanvasRenderingContext2D;
@@ -28,8 +32,11 @@ export class CanvasRenderer {
   private home=false;
   private theme=0;
   private skin=0;
+  private jewel=document.createElement("canvas");
   private focus=0;
   private hint=0;
+  private trail:Point[]=[];
+  private rings:{rail:Path2D;latch:Path2D}[]=[];
   private flash={id:-1,t:0,color:''};
   private route:Point[]=[];
   tray={
@@ -37,7 +44,7 @@ export class CanvasRenderer {
     fx:{trail:0, burst:0,
       showHint:()=>{this.hint=4;},
       fail:(id:number)=>{this.flash={id,t:.45,color:'#ff6552'};},
-      celebrate:(id:number,finish:boolean)=>{this.flash={id,t:.45,color:finish?'#59ffe3':'#ffcd38'};}
+      celebrate:(id:number,_finish:boolean)=>{this.flash={id,t:.45,color:['#ffcd38','#ff9181','#59ffe3'][this.tray.fx.burst]};}
     }
   };
   constructor(canvas:HTMLCanvasElement,private maps:Maps|undefined,private stage:HTMLElement){
@@ -47,20 +54,30 @@ export class CanvasRenderer {
     this.ctx=ctx;
     canvas.dataset.renderer='canvas2d';
   }
+  private bounds!:DOMRect;
+  private extentX=0;
+  private extentZ=0;
   setQuality(q:number){this.quality=q;this.resize();}
   resize(){
     const ratio=Math.min(devicePixelRatio,[1,1.5,2][this.quality]);
     const el=this.gl.domElement;
-    el.width=Math.round(innerWidth*ratio); el.height=Math.round(innerHeight*ratio);
+    this.bounds=this.stage.getBoundingClientRect();
+    const w=Math.round(innerWidth*ratio),h=Math.round(innerHeight*ratio);
+    if(el.width!==w)el.width=w;
+    if(el.height!==h)el.height=h;
   }
   load(sim:Physics,theme:number,skin:number,home:boolean){
     this.ctx.canvas.style.transform='';
     this.sim=sim; this.home=home; this.theme=theme; this.skin=skin;
-    this.hint=this.flash.t=0;
+    if(featured.includes(skin)){this.jewel.width=this.jewel.height=96;sphere(this.jewel,skin,colors[skin],.55,.15)}
+    this.rings=(sim.maze.dials??[]).map(d=>({rail:poly(d.rail),latch:poly(d.latch)}));
+    this.hint=this.flash.t=0;this.trail=[];
     const m=sim.maze, palette=finishes[theme].map(hex);
+    this.extentX=Math.max(...m.outline.map(p=>Math.abs(p.x)));
+    this.extentZ=Math.max(...m.outline.map(p=>Math.abs(p.z)));
     this.route=home?samples(m.graph.line([m.start,30,29,30,m.start,32,33,32,m.start]),.002):[];
     if(home && theme===0 && this.maps?.art['oak-demo'])return;
-    const size=this.board.width=this.board.height=2048;
+    const size=this.board.width=this.board.height=[1024,1536,2048][this.quality];
     const c=this.board.getContext('2d')!;
     c.translate(size/2,size/2); c.scale(size,size);
     const outline=poly(m.outline,true);
@@ -91,6 +108,7 @@ export class CanvasRenderer {
     const wash=c.createLinearGradient(-.3,-.3,.32,.32);
     wash.addColorStop(0,'#fff3bc47'); wash.addColorStop(1,'#481c112e');
     c.fillStyle=wash; c.fill(outline);
+    drawFields(c,m.w,sim.fields);
     for(const i of m.cuts) {
       const p=m.nodes[i], r=bore(m,i);
       const lip=c.createLinearGradient(p.x,p.z-r,p.x,p.z+r);
@@ -140,7 +158,10 @@ export class CanvasRenderer {
     shadow.addColorStop(0,'#1b0803cc');shadow.addColorStop(.5,'#250b0585');shadow.addColorStop(1,'#210d0600');
     disk(c,{x:0,z:0},1,shadow);c.restore();
     const metal=this.maps?.art.polished;
-    if(!i && !this.skin && metal){
+    if(!i && featured.includes(this.skin)){
+      if(!reduced)c.rotate(this.home?time*.5:this.sim.balls[0].rot.z*2);
+      c.drawImage(this.jewel,-1,-1,2,2);
+    }else if(!i && !this.skin && metal){
       if(!reduced)c.rotate(.06*Math.sin(time*2));
       c.drawImage(metal,-1.26,-1.26,2.52,2.52);
     }else{
@@ -153,7 +174,7 @@ export class CanvasRenderer {
     c.restore();
   }
   render(dt:number,time:number,_alpha:number,mode:number,reduced:boolean,view:{scale:number},_started:boolean){
-    const c=this.ctx,sim=this.sim,m=sim.maze,rect=this.stage.getBoundingClientRect();
+    const c=this.ctx,sim=this.sim,m=sim.maze,rect=this.bounds;
     const art=this.maps?.art;
     if(this.home && this.theme===0 && art?.['oak-demo']){
       // Project the live demo route through the same camera used in canvas-art.mjs.
@@ -174,18 +195,19 @@ export class CanvasRenderer {
       return;
     }
     const ball=sim.balls.find(b=>!b.docked)??sim.balls[0];
-    const weight=this.home?0:(view.scale-1)/1.4;
+    const weight=this.home?0:this.victory||((view.scale-1)/1.4);
     this.focus+=(weight-this.focus)*(reduced?1:1-Math.exp(-dt*9));
-    const f=this.focus, xs=m.outline.map(p=>Math.abs(p.x)), zs=m.outline.map(p=>Math.abs(p.z));
+    const f=this.focus;
     const tilt=this.home?.84:mode===1?1:mode===2?.92:.96;
     // Keep the HUD flat while the board plane responds to the physical tilt.
     const gravity=sim.gravity.local;
-    const pitch=(this.home || reduced ? 0 : gravity.z*.55) + (mode===1?0:mode===2?10:7);
+    const pitch=(this.home || reduced ? 0 : gravity.z*.55+this.victory*11) + (mode===1?0:mode===2?10:7);
     const yaw=this.home || reduced ? 0 : -gravity.x*.55;
     // Overscan the tilted drawing surface without changing the camera scale.
     const margin=1+.095*this.focus;
-    c.canvas.style.transform='scale('+margin+') perspective('+Math.max(innerHeight*2,innerWidth*1.6)+'px) rotateX('+pitch+'deg) rotateY('+yaw+'deg)';
-    const scale=Math.min(rect.width/(2*Math.max(...xs)+.058),rect.height/((2*Math.max(...zs)+.058)*tilt))*(1+1.4*f)/margin;
+    const transform='scale('+margin+') perspective('+Math.max(innerHeight*2,innerWidth*1.6)+'px) rotateX('+pitch+'deg) rotateY('+yaw+'deg)';
+    if(c.canvas.style.transform!==transform)c.canvas.style.transform=transform;
+    const scale=Math.min(rect.width/(2*this.extentX+.058),rect.height/((2*this.extentZ+.058)*tilt))*(1+1.4*f)/margin;
     c.setTransform(c.canvas.width/innerWidth,0,0,c.canvas.height/innerHeight,0,0);
     c.clearRect(0,0,innerWidth,innerHeight);
     c.translate(rect.left+rect.width/2,rect.top+rect.height*(.5+.108*f/margin));
@@ -193,6 +215,26 @@ export class CanvasRenderer {
     c.translate(-ball.current.x*f,-ball.current.z*f);
     c.drawImage(this.board,-.5,-.5,1,1);
     c.lineJoin=c.lineCap='round';
+    for(const pad of sim.fields){
+      const lit=sim.fieldUntil>sim.clock||sim.balls.some(b=>b.field===pad.i || b.respawn===pad.i);
+      const swell=reduced?0:Math.sin((m.w===2?sim.clock:time)*3)*.06;
+      disk(c,pad,pad.radius*(1+swell),'transparent',lit?'#a7ffe3':rules[m.w][2]);
+    }
+    this.rings.forEach(({rail,latch},i)=>{
+      const d=m.dials![i],active=sim.turning===i;
+      const line=(path:Path2D,w:number,y:number,color:string,a=0)=>{
+        c.save();c.translate(0,y);c.rotate(a);c.strokeStyle=color;c.lineWidth=w;c.stroke(path);c.restore();
+      };
+      line(rail,.015,.003,'#34140177',d.angle);
+      for(let k=0;k<=5;k++)line(rail,.009,-.0014*k,k===5?'#b16835':'#69361a',d.angle);
+      line(rail,.0017,-.0076,active?'#acfff0':d.open?'#49dfcd':'#ffda7c',d.angle);
+      if(d.lift<.7)line(latch,.009,-.007*(1-d.lift),'#d99831');
+      c.save();c.translate(0,-.007);c.rotate(d.angle);
+      for(let j=5;j<d.rail.length-4;j+=6)disk(c,d.rail[j],.002,'#ffe391');
+      for(const p of [d.rail[0],d.rail.at(-1)!])disk(c,p,.003,'#159481','#ffdf91');
+      c.restore();
+      disk(c,m.nodes[d.star],.018,'transparent',d.open?'#3affc5':'#ffcf61');
+    });
     for(const i of m.portals)disk(c,m.nodes[i],.014,'#442b82','#a78bff');
     if(m.magnet>=0)disk(c,m.nodes[m.magnet],.012,'#bc2636','#659cfa');
     if(m.checkpoint>=0)disk(c,m.nodes[m.checkpoint],.011,ball.respawn===m.checkpoint?'#23a677':'#3987be','#fffac3');
@@ -210,6 +252,16 @@ export class CanvasRenderer {
     }
     sim.balls.forEach((b,i)=>{
       const p=m.nodes[b.goal], color=i?'#2866df':'#0e9585';
+      if(!i && sim.gate && sim.gateProgress<.84){
+        const r=.018*(1-sim.gateProgress);
+        disk(c,p,r,sim.vault?'#14594c':'#672e1e','#f5b947');
+        disk(c,p,.004,'#ffd951');
+        if(sim.vault)for(let j=0;j<3;j++){
+          const angle=j*tau/3;
+          disk(c,{x:p.x+.011*Math.cos(angle),z:p.z+.011*Math.sin(angle)},.0024,j<sim.stars.size?'#94ffe3':'#ad8542');
+        }
+        return;
+      }
       if(!i && !sim.locked && art?.socket){
         c.drawImage(art.socket,p.x-.044,p.z-.044,.088,.088);
         return;
@@ -238,6 +290,24 @@ export class CanvasRenderer {
       const blocked=[sim.locked?m.goal:-1,sim.rotorDepth<.81?m.rotor:-1,sim.bridgeDepth>.1?m.bridge:-1].filter(i=>i>=0);
       for(const p of hintPath(m,ball.current,ball.goal,ball.goal===m.goal?sim.needed:[],blocked,[m.magnet,...m.portals]))
         disk(c,p,.003,'#00ad96','#d4fff2');
+    }
+    if(!reduced && !this.home){
+      const q=ball.current, style=this.tray.fx.trail;
+      if(style && !ball.down && !ball.docked){
+        this.trail.push({x:q.x,z:q.z});
+        if(this.trail.length>16)this.trail.shift();
+        for(const [i,p] of this.trail.entries()){
+          c.globalAlpha=i*.031;
+          disk(c,p,.001+i*.00022,style===6?'hsl('+(194+32*Math.sin(time*6+i*.4))+' 98% 71%)':style>=10?'hsl('+(hue[style-10]+12*Math.sin(time*4+i*.4))+' 95% 66%)':style===4?'hsl('+((time*85+i*6)%360)+' 86% 69%)':['','#ffb739','#2ff5cb','#cf78ff'][style]);
+        }
+        c.globalAlpha=1;
+      }else this.trail=[];
+      if(sim.ghost)disk(c,sim.ghost,m.radius,'#68ffdf70','#91ffe5');
+      if(!ball.down && !ball.docked){
+        const glow=c.createRadialGradient(q.x,q.z,.003,q.x,q.z,.042);
+        glow.addColorStop(0,m.w%2?'#b9efff56':'#ffe29855');glow.addColorStop(1,'transparent');
+        disk(c,q,.042,glow);
+      }
     }
     if((this.flash.t-=dt)>0 && !reduced && m.nodes[this.flash.id]){
       c.globalAlpha=this.flash.t/.45;

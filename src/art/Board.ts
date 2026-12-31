@@ -132,7 +132,7 @@ export function buildTray(
   }
   const base = mesh(sheet(vertices, indices), paint.floor, root);
   base.castShadow = false;
-  const ao = contactMap(m, low, theme);
+  const ao = contactMap(m, low, theme, sim.fields);
   local.push(ao);
   const layer = mesh(
     base.geometry,

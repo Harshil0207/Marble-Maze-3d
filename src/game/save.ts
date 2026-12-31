@@ -1,8 +1,11 @@
+import {fresh,journal} from './missions.ts';
+import {livingCount} from '../maze/living.ts';
 import { clamp, generatorVersion } from '../maze/math.ts';
 import { levelSeed } from '../maze/generate.ts';
 export type Mode =
-  'classic' | 'time' | 'zen' | 'daily' | 'endless' | 'local' | 'expert' | 'hardcore' | 'perfect';
+  'classic' | 'time' | 'zen' | 'daily' | 'endless' | 'local' | 'expert' | 'hardcore' | 'perfect' | 'living';
 export const modes: Record<Mode, [string, string]> = {
+  living: ['Living Labyrinth', 'Collect three stars to turn the rings and open the center.'],
   expert: ['Expert', 'All three stars required. No checkpoints.'],
   hardcore: ['Hardcore', 'Three lives. No hints or checkpoints.'],
   perfect: ['Perfect Run', 'Collect all stars within par. Three lives, no checkpoints.'],
@@ -29,6 +32,7 @@ export const defaults = {
   vibrate: true,
   reduced: false,
   contrast: false,
+  ghost: true,
   mute: false,
   sfx: 0.64,
   music: 0.32,
@@ -43,10 +47,10 @@ export type Personal = Result & { seed: number; version: number };
 export const categories = ['skin', 'finish', 'table', 'trail', 'burst'] as const;
 export type Category = (typeof categories)[number];
 export const prices = {
-  skin: [0, 75, 100, 125, 150, 165, 180, 190, 260, 350],
+  skin: [0, 75, 100, 125, 150, 165, 180, 190, 260, 350, 420, 0, 0, 0],
   finish: [0, 75, 100, 125, 150, 165, 180, 190, 260, 350],
   table: [0, 100, 150, 200],
-  trail: [0, 125, 180],
+  trail: [0, 125, 180, 240, 0, 0, 0],
   burst: [0, 135, 190],
 };
 export const storageKey = 'marble-maze-3d.save';
@@ -54,10 +58,13 @@ export function empty() {
   return {
     version: 1,
     settings: { ...defaults },
-    coins: 0,
+    missions:fresh(),
+    coins: 0, chests: [] as number[],
     unlocked: 1,
     legacyTimes: {} as Record<string, number>,
     records: {} as Record<string, Personal>,
+    vaults: {} as Record<string,number>,
+    ghosts: [] as {level:number;version:number;seed:number;path:string}[],
     achievements: [] as number[],
     streak: 0,
     bestStreak: 0,
@@ -85,6 +92,8 @@ export function decode(raw: string): Save {
     a.records = a.levels ?? {};
   }
   d.coins = int(a.coins);
+  d.missions=journal(a.missions);
+  if(Array.isArray(a.chests))for(let n=10;n<=500;n+=10)if(a.chests.includes(n))d.chests.push(n);
   d.streak = int(a.streak);
   d.lastDate = int(a.lastDate);
   d.bestStreak = Math.max(d.streak,int(a.bestStreak));
@@ -115,16 +124,17 @@ export function decode(raw: string): Save {
     ];
   for (const c of categories) {
     if (Array.isArray(a.owned))
-      for (let i = 1; i < prices[c].length; i++) if (a.owned.includes(c + i)) d.owned.push(c + i);
+      for (let i = 1; i < prices[c].length; i++) if (a.owned.includes(c + i) && (c!=='skin'||skinMedal[i]===undefined||d.achievements.includes(skinMedal[i]))) d.owned.push(c + i);
     const index = int(a.selected?.[c]);
     if (d.owned.includes(c + index)) d.selected[c] = index;
   }
   d.customFinish = a.customFinish === true;
   if (a.records)
     for (const [id, value] of Object.entries(a.records)) {
-      if (!/^(classic|zen|time|expert|perfect|hardcore):([1-9][0-9]{0,2})$|^daily:[0-9]{1,8}$/.test(id))
+      if (!/^(classic|zen|time|expert|perfect|hardcore|living):([1-9][0-9]{0,2})$|^daily:[0-9]{1,8}$/.test(id))
         continue;
       if (!id.startsWith('daily:') && Number(id.split(':')[1]) > 500) continue;
+      if(id.startsWith('living:') && +id.slice(7)>livingCount)continue;
       const v = value as Partial<Personal>;
       if (!v || !(typeof v.time === 'number' && Number.isFinite(v.time) && v.time > 0)) continue;
       const prior = num(a.legacyTimes?.[id]) || (int(v.version, 1) < generatorVersion ? v.time : 0);
@@ -138,6 +148,17 @@ export function decode(raw: string): Save {
         version: int(v.version, 1),
       };
     }
+  for(let n=1;n<=500;n++){
+    const t=num(a.vaults?.[n]);
+    if(t && d.records['classic:'+n])d.vaults[n]=t;
+  }
+  if(Array.isArray(a.ghosts))for(const item of a.ghosts.slice(-12)){
+    if(!item || !Number.isInteger(item.level) || item.level<1 || item.level>500)continue;
+    const best=d.records['classic:'+item.level];
+    if(best && best.version===generatorVersion && item.version===generatorVersion && item.seed===best.seed &&
+       typeof item.path==='string' && item.path.length<=19200 && item.path.length%4===0 && /^[0-9a-z]+$/.test(item.path))
+      d.ghosts.push({level:item.level,version:generatorVersion,seed:item.seed,path:item.path});
+  }
   const dates = dailyDates(d);
   if (dates.length) syncCalendar(d, dates);
   grantMedals(d);
@@ -147,11 +168,12 @@ export class Store {
   data = empty();
   volatile = false;
   protectedSave = false;
+  private snapshot:string|null=null;
   private storage?: Pick<Storage, 'getItem' | 'setItem'>;
   constructor(storage?: Pick<Storage, 'getItem' | 'setItem'>) {
     try {
       this.storage = storage ?? window.localStorage;
-      const raw = this.storage.getItem(storageKey);
+      const raw = this.snapshot=this.storage.getItem(storageKey);
       if (raw) this.data = decode(raw);
       else if (typeof matchMedia !== 'undefined')
         this.data.settings.reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -160,10 +182,26 @@ export class Store {
       this.protectedSave = true;
     }
   }
-  write() {
+  refresh(){
+    if(!this.storage||this.protectedSave)return false;
+    try{
+      const raw=this.storage.getItem(storageKey);
+      if(raw===this.snapshot)return false;
+      const next=raw?decode(raw):empty();
+      Object.assign(this.data.settings,next.settings);
+      next.settings=this.data.settings;
+      Object.assign(this.data,next);
+      this.snapshot=raw;
+      return true;
+    }catch{return false}
+  }
+  write(force=false) {
     if (this.protectedSave || !this.storage) return false;
     try {
-      this.storage.setItem(storageKey, JSON.stringify(this.data));
+      if(!force&&this.storage.getItem(storageKey)!==this.snapshot)return false;
+      const text=JSON.stringify(this.data);
+      this.storage.setItem(storageKey,text);
+      this.snapshot=text;
       this.volatile = false;
       return true;
     } catch {
@@ -174,7 +212,7 @@ export class Store {
   replace(data: Save) {
     this.data = data;
     this.protectedSave = false;
-    this.write();
+    this.write(true);
   }
 }
 export const today = () => Math.floor(Date.now() / 86400000);
@@ -236,7 +274,7 @@ export function modeLevel(s:Save,mode:Mode) {
   let next=1;
   for (const key of Object.keys(s.records)) if(key.startsWith(mode+':'))
     next=Math.max(next,Number(key.split(':')[1])+1);
-  return Math.min(500,next);
+  return Math.min(mode==='living'?livingCount:500,next);
 }
 export function progress(s: Save) {
   const classic=totals(s), days=dailyDates(s).length;
@@ -257,11 +295,15 @@ function grantMedals(s:Save,twin=false) {
   s.achievements.push(...fresh);
   return fresh;
 }
+export const skinMedal:Record<number,number>={11:2,12:1};
 export function buy(save: Save, category: Category, index: number) {
   const id = category + index,
     cost = prices[category][index];
   if (cost === undefined || !Number.isInteger(index)) return false;
   if (!save.owned.includes(id)) {
+    if(id==='skin13'||id==='trail6')return false;
+    if(category==='skin' && skinMedal[index]!==undefined&&!save.achievements.includes(skinMedal[index]))return false;
+    if (category==='trail' && index===4 && career(save).xp<500) return false;
     if (save.coins < cost) return false;
     save.coins -= cost;
     save.owned.push(id);
@@ -269,6 +311,13 @@ export function buy(save: Save, category: Category, index: number) {
   save.selected[category] = index;
   if (category === 'finish') save.customFinish = true;
   return true;
+}
+export function career(s:Save) {
+  const vaults=Object.keys(s.vaults).length;
+  let xp=s.missions.xp+vaults*75+s.achievements.length*25+s.longest*10+Math.min(50,s.duels)*10;
+  for(const r of Object.values(s.records)) xp+=30+10*r.stars+(r.falls===0?10:0);
+  const rank=Math.floor(xp/250)+1;
+  return {xp,rank,vaults,progress:xp%250};
 }
 export function reward(
   save: Save,
@@ -281,7 +330,9 @@ export function reward(
   two: boolean,
   run: number,
   duelComplete = false,
+  vault = false,
 ) {
+  const before=career(save);
   const id = mode + ':' + (mode === 'daily' ? day : level);
   const best = save.records[id];
   const current = best?.version === generatorVersion ? best : undefined;
@@ -310,7 +361,16 @@ export function reward(
       syncCalendar(save);
       save.bestStreak=Math.max(save.bestStreak,save.streak);
     }
+    if(mode==='living' && !best){coins+=50;bonus.push('First alignment +50')}
     if (mode === 'classic') {
+      if(vault && score.stars===3){
+        if(!save.vaults[level]){
+          const prize=40+5*Math.floor((level-1)/50);
+          coins+=prize;
+          bonus.push('Star Vault +'+prize);
+        }
+        save.vaults[level]=Math.min(save.vaults[level]??Infinity,score.time);
+      }
       save.unlocked = Math.min(500, Math.max(save.unlocked, level + 1));
       if (!best) {
         coins += 20;
@@ -333,7 +393,10 @@ export function reward(
   save.coins += coins;
   if (par>0) save.bestPace=Math.max(save.bestPace,Math.floor(100*(1-score.time/par)+1e-8));
   const fresh=grantMedals(save,two);
-  return { record: record && !!best, coins, bonus, fresh, best: save.records[id] };
+  const after=career(save);
+  return { record: record && !!best, coins, bonus, fresh, best: save.records[id],
+    xp:after.xp-before.xp,rank:after.rank,rankUp:after.rank>before.rank,
+    unlock:before.xp<500 && after.xp>=500 };
 }
 export type Award = ReturnType<typeof reward>;
 export function clock(seconds: number, tenths = false) {

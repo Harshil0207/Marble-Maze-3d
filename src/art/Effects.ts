@@ -1,3 +1,4 @@
+import {hue} from './Jewels.ts';
 import * as T from 'three';
 import { polar } from '../maze/math.ts';
 import type { Physics } from '../physics/World.ts';
@@ -128,7 +129,10 @@ export class Effects {
       if (this.historyDt > 0.032) {
         this.historyDt = 0;
         this.history.unshift(this.history.pop()!.copy(body.position));
-        this.tail.material.color.setHex(this.trail === 1 ? 0xffb739 : 0x2ff5cb);
+        if(this.trail===6)this.tail.material.color.setHSL(.54+.09*Math.sin(performance.now()*.006),.98,.71);
+        else if(this.trail>=10)this.tail.material.color.setHSL((hue[this.trail-10]+12*Math.sin(performance.now()*.004))/360,.96,.65);
+        else if(this.trail===4)this.tail.material.color.setHSL((performance.now()/4200)%1,.86,.69);
+        else this.tail.material.color.setHex(this.trail === 1 ? 0xffb739 : this.trail===3?0xcf78ff:0x2ff5cb);
         this.tail.count = 0;
         for (let i = 0; i < this.history.length; i++) {
           const p = this.history[i];

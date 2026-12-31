@@ -1,3 +1,4 @@
+import {polish} from './Jewels.ts';
 import * as T from 'three';
 import { rng, tau } from '../maze/math.ts';
 const base = import.meta.env.BASE_URL;
@@ -100,10 +101,10 @@ export const skins = [
   'Sapphire Glass',
   'Ceramic White',
   'Galaxy',
-  'Holographic Pearl',
+  'Holographic Pearl', 'Diamond', 'Lava', 'Crystal', 'Aurora',
 ];
 export const colors = [
-  0xe2edff, 0xffb631, 0x313946, 0xde7841, 0xcf122a, 0x0bba7d, 0x184be8, 0xfff4df, 0x4539b7, 0xfbe9ff,
+  0xe2edff, 0xffb631, 0x313946, 0xde7841, 0xcf122a, 0x0bba7d, 0x184be8, 0xfff4df, 0x4539b7, 0xfbe9ff, 0xa6efff, 0xff480a, 0x2efabd, 0x74ffdb,
 ];
 export const finishes = [
   // floor tint, rails, rim, accent
@@ -161,7 +162,8 @@ export function makeMaterials(maps: Maps, theme: number, skin: number, low: bool
     ball.ior = 1.8;
     ball.specularIntensity = 1;
   }
-  if (skin === 8 || skin === 9) {
+  polish(ball,skin);
+  if (skin === 9) {
     ball.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <color_fragment>',

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {rules} from '../maze/worldRules.ts';
 import { Fixtures } from './Fixtures.ts';
 import { Effects } from './Effects.ts';
 import { generate } from '../maze/generate.ts';
@@ -6,21 +7,24 @@ import { Physics as Preview } from '../physics/World.ts';
 import { buildTray, socket, star } from './Board.ts';
 import { blob, makeMaterials, studio } from './Materials.ts';
 import type { Maps, Paint } from './Materials.ts';
-import { disposeTree, mesh, tableShadow, torus } from './Joinery.ts';
+import { batch, cap, cyl, roundedProfile, sweep, disposeTree, mesh, tableShadow, torus } from './Joinery.ts';
 import type { Physics } from '../physics/World.ts';
-import { lerp, clamp, samples } from '../maze/math.ts';
+import { H, W, lerp, clamp, samples } from '../maze/math.ts';
 import type { Point } from '../maze/math.ts';
 
 export class Renderer {
+  victory=0;
   gl: T.WebGLRenderer;
   scene = new T.Scene();
   camera = new T.PerspectiveCamera(32, 1, 0.02, 5);
   maps: Maps;
   stage: HTMLElement;
   tray?: Tray;
+  private rim = new T.DirectionalLight(0xc2dfff,.59);
+  private accents=[0xffd398,0xb7e0ff,0xf7bc90,0xff9e75,0x96ebff,0xdabaff,0xa3ffd6,0xffb5c9,0xa3bbff,0xffcb81];
   key = new T.DirectionalLight(0xffdfb5, 2.54);
   ratio = 1;
-  quality = 2;
+  quality = -1;
   target = new T.Vector3();
   eye = new T.Vector3();
   private intro = 0;
@@ -75,12 +79,13 @@ export class Renderer {
     light.shadow.bias = -0.00022;
     light.shadow.normalBias = 0.00055;
     light.shadow.radius = 3.1;
-    const rim = new T.DirectionalLight(0xc2dfff, 0.59);
+    const rim=this.rim;
     rim.position.set(0.6, 0.42, 0.54);
     scene.add(light, rim, new T.HemisphereLight(0xfff1d6, 0x9d7055, 0.36));
     this.setQuality(2);
   }
   setQuality(q: number) {
+    if(this.quality===q){this.resize();return;}
     this.quality = q;
     this.ratio = Math.min(devicePixelRatio, [1, 1.5, 2][q]);
     const light = this.key;
@@ -94,12 +99,12 @@ export class Renderer {
     const width = innerWidth,
       height = innerHeight;
     if (width !== this.metrics.width || height !== this.metrics.height) this.eye.setScalar(0);
-    if (this.gl.getPixelRatio() !== this.ratio) this.gl.setPixelRatio(this.ratio);
-    if (
+    this.ratio=Math.min(devicePixelRatio,[1,1.5,2][this.quality]);
+    if (this.gl.getPixelRatio() !== this.ratio ||
       this.gl.domElement.width !== Math.floor(width * this.ratio) ||
       this.gl.domElement.height !== Math.floor(height * this.ratio)
     )
-      this.gl.setSize(width, height, false);
+      this.gl.setDrawingBufferSize(width,height,this.ratio);
     const box = this.stage.getBoundingClientRect();
     this.metrics = {
       width,
@@ -162,10 +167,16 @@ export class Renderer {
     const t = this.tray;
     if (!t) return;
     t.update(dt, time, alpha, reduced);
+    const phase=reduced?0:Math.sin(time*.58+t.sim.maze.w);
+    this.rim.color.setHex(t.home?0xc2dfff:this.accents[t.sim.maze.w]);
+    this.rim.position.set(.6+.19*phase,.42,.54-.12*phase);
+    this.rim.intensity=.59+.08*t.sim.stars.size+.048*phase;
+    t.paint.ball.clearcoatRoughness=.16+.055*phase;
+    t.paint.ball.envMapIntensity=(t.paint.ball.metalness>.95?1.85:1)+.12*t.sim.stars.size;
     const { width, height, cx, cy, diameter } = this.metrics;
     const home = t.home,
       follow = mode === 2 && !home;
-    const angle = home ? 0.615 : mode === 1 ? 0.008 : follow ? 0.38 : 0.31;
+    const angle = this.victory ? .31+.25*this.victory : home ? 0.615 : mode === 1 ? 0.008 : follow ? 0.38 : 0.31;
     const grid = t.sim.maze.kind === 2 || t.sim.maze.kind >= 5;
     const factor = home ? 1.04 : grid ? 1.15 : 1.07;
     const fit = t.sim.maze.kind === 6 ? 1.34 : t.sim.maze.kind === 5 ? 1.1 : 1;
@@ -173,7 +184,7 @@ export class Renderer {
     const d =
       (0.628 * factor * height) / Math.max(1, framed) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     this.intro = Math.max(0, this.intro - dt * 1.75);
-    const scale = home ? 1 : Math.min(view.scale, 2.6);
+    const scale = this.victory ? 1+1.32*this.victory : home ? 1 : Math.min(view.scale, 2.6);
     const zoom = (reduced ? 1 : 1 + 0.14 * this.intro ** 2) / scale;
     this.destination.set(0, d * Math.cos(angle) * zoom, d * Math.sin(angle) * zoom);
     const smoothing = reduced || this.eye.length() === 0 ? 1 : 1 - Math.exp(-dt * 6.2);
@@ -206,6 +217,9 @@ class Tray {
   marbles: { body: T.Mesh; shade: T.Mesh; ring?: T.Mesh }[] = [];
   flags: ReturnType<typeof socket>[] = [];
   stars: T.Group[] = [];
+  dials:{rail:T.Group;latch:T.Group;pad:T.Mesh;inlay:T.MeshBasicMaterial}[]=[];
+  pads:T.Mesh<T.TorusGeometry,T.MeshBasicMaterial>[]=[];
+  ghost?:T.Mesh;
   fixtures: Fixtures;
   fx: Effects;
   docks = [0, 0];
@@ -253,6 +267,34 @@ class Tray {
       this.marbles.push({ body, shade, ring });
       this.flags.push(socket(this.base, m.nodes[b.goal], p, !!i));
     }
+    for(const pad of sim.fields){
+      const glow=new T.Mesh(new T.TorusGeometry(pad.radius,.00073,5,36),
+        new T.MeshBasicMaterial({color:rules[m.w][2],toneMapped:false}));
+      glow.rotation.x=-Math.PI/2;glow.position.set(pad.x,.0008,pad.z);
+      this.base.add(glow);this.pads.push(glow);
+    }
+    for(const d of m.dials??[]){
+      const rail=new T.Group(),latch=new T.Group();
+      const profile=roundedProfile(-W/2,W/2,-.0003,H,.0016);
+      mesh(sweep(d.rail,profile),p.rail,rail);
+      const inlay=new T.MeshBasicMaterial({color:0xefad45,toneMapped:false});
+      mesh(sweep(d.rail,roundedProfile(-.00065,.00065,H-.0003,H+.00025,.00015)),inlay,rail);
+      for(const point of [d.rail[0],d.rail.at(-1)!]){
+        mesh(cap(point,!quality),p.rail,rail);
+        cyl(rail,p.gold,.004,.002,H,16,point.x,point.z);
+        cyl(rail,p.teal,.0023,.001,H+.001,12,point.x,point.z);
+      }
+      for(let i=5;i<d.rail.length-4;i+=6){
+        const pt=d.rail[i];
+        cyl(rail,p.gold,.002,.0007,H+.0002,8,pt.x,pt.z);
+      }
+      mesh(sweep(d.latch,profile),p.gold,latch);
+      batch(rail);
+      const pt=m.nodes[d.star];
+      const pad=torus(this.base,p.gold,.018,.0015,.0018,36,pt.x,pt.z);
+      this.base.add(rail,latch);
+      this.dials.push({rail,latch,pad,inlay});
+    }
     this.fixtures = new Fixtures(this.base, sim, p);
     this.fx = new Effects(this.base, sim, quality);
     const firstStar = star(this.base, m.nodes[m.stars[0]], p, m.level >= 8);
@@ -272,6 +314,15 @@ class Tray {
     const sim = this.sim,
       m = sim.maze;
     this.base.quaternion.copy(sim.gravity.rotation);
+    if(sim.ghost && !reduced){
+      if(!this.ghost){
+        this.ghost=new T.Mesh(new T.SphereGeometry(m.radius,20,14),
+          new T.MeshBasicMaterial({color:0x68ffdf,transparent:true,opacity:.44,depthWrite:false}));
+        this.base.add(this.ghost);
+      }
+      this.ghost.visible=true;
+      this.ghost.position.set(sim.ghost.x,m.radius,sim.ghost.z);
+    }else if(this.ghost)this.ghost.visible=false;
     if (m.w === 8 && !reduced) this.base.position.y = 0.003 * Math.sin(time * 1.14);
     if (this.home && !reduced) this.base.rotation.y = 0.025 * Math.sin(time * 0.32);
     this.shadow.quaternion
@@ -305,6 +356,22 @@ class Tray {
         ring.visible = shade.visible;
       }
     }
+    this.pads.forEach((mesh,j)=>{
+      const pad=sim.fields[j];
+      const lit=sim.fieldUntil>sim.clock||sim.balls.some(b=>b.field===pad.i || b.respawn===pad.i);
+      mesh.material.color.set(lit?'#a7ffe3':rules[m.w][2]);
+      mesh.scale.setScalar(reduced?1:1+Math.sin((m.w===2?sim.clock:time)*3)*.06);
+    });
+    this.dials.forEach(({rail,latch,pad,inlay},i)=>{
+      const d=m.dials![i],active=sim.turning===i;
+      rail.rotation.y=-d.angle;
+      latch.position.y=-.04*d.lift;
+      latch.visible=d.lift<.7;
+      pad.material=d.open?this.paint.teal:this.paint.gold;
+      pad.scale.setScalar(active&&!reduced?1+.13*Math.sin(d.elapsed*9):1);
+      inlay.color.setHex(active?0xa1fff1:d.open?0x35cdb6:0xe9ad51);
+      inlay.color.multiplyScalar(active||d.open?1:i===sim.stars.size?1:.64);
+    });
     this.fixtures.update(time, reduced);
     this.fx.update(dt, reduced, this.marbles[0].body);
     this.stars.forEach((s, i) => {

@@ -9,6 +9,7 @@ export function bore(m: Maze, i: number) {
   return m.holes.includes(i) ? Math.min(m.radius + 0.0045, m.safe.at(m.nodes[i]) - 0.0002) : cutRadius;
 }
 export interface Maze {
+  dials?: import('./living.ts').Dial[];
   level: number;
   seed: number;
   version: number;

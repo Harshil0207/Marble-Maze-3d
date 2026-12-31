@@ -1,6 +1,6 @@
 import {chromium} from 'playwright-core';
 import fs from 'node:fs';
-const b=await chromium.launch({channel:'chrome',args:['--mute-audio']});
+const b=await chromium.launch({channel:'chrome',args:process.argv.includes('--canvas')?['--mute-audio','--disable-webgl']:['--mute-audio']});
 try{
  const p=await b.newPage({viewport:{width:390,height:844},serviceWorkers:'block'});
  const url='http://127.0.0.1:5197/';
@@ -16,7 +16,7 @@ try{
    const text=m.text();
    if(!text.startsWith('MAZEQA'))return;
    console.log(text);
-   if(text.includes('SHOT '))await p.screenshot({path:'qa/'+text.split(' ').at(-1)+'.png'});
+   if(text.includes('SHOT '))await p.screenshot({path:'qa/'+(process.argv.includes('--canvas')?'canvas-':'')+text.split(' ').at(-1)+'.png'});
    if(text.includes('FAILED'))fail=text;
    if(text.includes('PASS daily'))done=true;
  });

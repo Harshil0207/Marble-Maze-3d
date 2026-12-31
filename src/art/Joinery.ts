@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {drawFields} from './Habitat.ts';
+import type {Field} from '../maze/worldRules.ts';
 import { detail } from './WorldDetail.ts';
 import { bore } from '../maze/generate.ts';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -147,11 +149,15 @@ export function sheet(vertices: Float32Array, indices: Uint32Array) {
   g.computeVertexNormals();
   return g;
 }
-export function contactMap(m: Maze, low: boolean, theme: number) {
+export function contactMap(m: Maze, low: boolean, theme: number, pads:Field[]) {
   const n = low ? 512 : 1024,
     k = n / 0.66;
   return canvasMap(n, (c) => {
     detail(c, m, n, theme);
+    if(pads.length){
+      c.save();c.translate(n/2,n/2);c.scale(k,k);
+      drawFields(c,m.w,pads);c.restore();
+    }
     c.lineCap = 'round';
     c.lineJoin = 'round';
     const line = (points: Point[]) => {

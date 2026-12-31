@@ -1,3 +1,4 @@
+import {livingMaze} from '../maze/living.ts';
 import { Physics } from '../physics/World.ts';
 import type { GameEvent } from '../physics/World.ts';
 import type { Point } from '../maze/math.ts';
@@ -26,6 +27,7 @@ export class Session {
     first?: Result,
     seed?: number,
     day = today(),
+    vault = false,
   ) {
     this.day = day;
     this.mode = mode;
@@ -44,9 +46,31 @@ export class Session {
         : mode === 'endless'
           ? Math.floor(Math.random() * 4294967296)
           : levelSeed(level));
-    const maze = generate(this.level, this.seed);
+    const maze = mode==='living'?livingMaze(this.level):generate(this.level, this.seed);
+    this.seed=maze.seed;
     if (['expert', 'perfect', 'hardcore'].includes(mode)) maze.checkpoint = -1;
-    this.physics = new Physics(maze, frequency);
+    this.physics = new Physics(maze, frequency, vault && mode==='classic',mode==='classic');
+  }
+  // Eight positions per second, four base-36 characters per point. Runs use
+  // the adjusted clock so a fall leaves the ghost waiting through its penalty.
+  recording='';
+  replay='';
+  private capture(){
+    if(this.mode!=='classic')return;
+    const b=this.physics.balls[0].current;
+    const encode=(v:number)=>Math.max(0,Math.min(1295,Math.round(v*1800+648))).toString(36).padStart(2,'0');
+    const frame=Math.floor(this.time*8);
+    if(frame<4800 && frame*4>=this.recording.length){
+      this.recording+=(encode(b.x)+encode(b.z)).repeat(frame+1-this.recording.length/4);
+    }
+    const path=this.replay, i=frame*4;
+    if(i+4>path.length){this.physics.ghost=undefined;return}
+    const read=(j:number)=>(parseInt(path.slice(j,j+2),36)-648)/1800;
+    const x=read(i),z=read(i+2);
+    let f=this.time*8-frame;
+    const nx=i+8<=path.length?read(i+4):x,nz=i+8<=path.length?read(i+6):z;
+    if(Math.hypot(nx-x,nz-z)>.07) f=0;
+    this.physics.ghost={x:x+(nx-x)*f,z:z+(nz-z)*f};
   }
   readonly maxLives = 3;
   get lives() {
@@ -70,6 +94,7 @@ export class Session {
     if (!this.started) this.started = Math.hypot(input.x, input.z) > 0.06;
     if (!this.started) return;
     this.elapsed += dt;
+    this.capture();
     const step = sim.world.timestep;
     this.carry = Math.min(this.carry + dt, step * 12);
     while (this.carry >= step) {

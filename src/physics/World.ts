@@ -1,3 +1,5 @@
+import {fields} from '../maze/worldRules.ts';
+import type {Field} from '../maze/worldRules.ts';
 import R from '@dimforge/rapier3d-compat';
 import { Vector3, Quaternion } from 'three';
 import { Gravity } from './Gravity.ts';
@@ -18,9 +20,12 @@ const pos = (p: Point, y: number) => ({ x: p.x, z: p.z, y });
 const yaw = (angle: number) => ({ x: 0, y: Math.sin(angle / 2), z: 0, w: Math.cos(angle / 2) });
 const zero = { x: 0, y: 0, z: 0 };
 export type EventType =
+  | 'field'
   | 'fall'
   | 'spawn'
   | 'star'
+  | 'turn'
+  | 'align'
   | 'key'
   | 'switch'
   | 'gate'
@@ -53,6 +58,8 @@ export class Ball {
   speed = 0;
   portalLock = -1;
   impactTimeout = 0;
+  field=-1;
+  boostReady=0;
   constructor(world: R.World, m: Maze, start: number, goal: number) {
     this.start = this.respawn = start;
     this.goal = goal;
@@ -111,8 +118,18 @@ export class Physics {
   rotor?: R.RigidBody;
   private floor: R.Collider;
   private sensors = new Map<number, number>();
+  private readonly contacts: number[] = [];
   private metal = new Set<number>();
-  constructor(m: Maze, hz: 60 | 120 = 120) {
+  turning=-1;
+  reduced=false;
+  private rings:{rail:R.RigidBody;latch:R.RigidBody}[]=[];
+  vault = false;
+  ghost?: Point;
+  fields:Field[]=[];
+  fieldUntil=0;
+  constructor(m: Maze, hz: 60 | 120 = 120, vault = false, campaign=vault) {
+    if(campaign)this.fields=fields(m);
+    this.vault = vault;
     this.maze = m;
     const w = this.world;
     w.lengthUnit = 0.05;
@@ -130,7 +147,7 @@ export class Physics {
     );
     // Short chords meet at rounded posts. All dimensions in metres.
     const ends = new Set<string>();
-    for (const line of m.bounds) {
+    const wall=(line:Point[],parent:R.RigidBody)=>{
       for (let i = 1; i < line.length; i++) {
         const a = line[i - 1],
           b = line[i],
@@ -141,7 +158,7 @@ export class Physics {
           .setRotation(yaw(-angle));
         w.createCollider(
           desc.setFriction(0.25).setRestitution(0.08).setCollisionGroups(groups(Wall)),
-          fixed
+          parent
         );
       }
       for (const p of [line[0], line.at(-1)!]) {
@@ -153,9 +170,16 @@ export class Physics {
             .setTranslation(p.x, H / 2, p.z)
             .setFriction(0.25)
             .setCollisionGroups(groups(Wall)),
-          fixed
+          parent
         );
       }
+    };
+    for(const line of m.bounds)wall(line,fixed);
+    for(const d of m.dials??[]){
+      const rail=w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      const latch=w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased());
+      wall(d.rail,rail);wall(d.latch,latch);
+      this.rings.push({rail,latch});
     }
     const sensor = (i: number, group: number, r = 0.008) => {
       if (i < 0) return;
@@ -180,7 +204,7 @@ export class Physics {
       this.metal.add(c.handle);
       return body;
     };
-    if (m.gate >= 0) {
+    if (m.gate >= 0 || vault) {
       this.locked = true;
       this.gate = device(m.goal, 0.012, R.ColliderDesc.cylinder(0.014, 0.018));
     }
@@ -192,6 +216,7 @@ export class Physics {
   get needed() {
     const m = this.maze;
     return [
+      ...(this.vault || m.dials ? m.stars.filter(i=>!this.stars.has(i)) : []),
       ...(m.key >= 0 && !this.hasKey ? [m.key] : []),
       ...m.switches.filter((i) => !this.switches.has(i)),
     ];
@@ -201,6 +226,11 @@ export class Physics {
   }
   private mechanisms(dt: number) {
     const m = this.maze;
+    if (this.gate && this.vault && this.locked) {
+      // Each star lowers one notch. The crown still blocks entry until all locks release.
+      this.gateProgress=Math.min(this.stars.size*.064,this.gateProgress+dt*.45);
+      this.gate.setNextKinematicTranslation(pos(m.nodes[m.goal],.012-.05*this.gateProgress));
+    }
     if (this.gate && !this.locked) {
       this.gateProgress = clamp(this.gateProgress + dt * 2.6);
       this.gate.setNextKinematicTranslation(pos(m.nodes[m.goal], 0.012 - 0.05 * this.gateProgress));
@@ -211,6 +241,7 @@ export class Physics {
       const phase = this.clock % 4.8;
       const clear = this.balls.every((b) => dist(b.current, m.nodes[m.rotor]) > 0.034);
       let depth = clamp(Math.min((phase - 1.9) * 3, (4.8 - phase) * 3));
+      if(m.w===5 && this.clock<this.fieldUntil)depth=Math.max(depth,clamp(this.rotorDepth+dt*4));
       if (!clear && this.rotorDepth > 0.8) depth = Math.max(depth, this.rotorDepth);
       this.rotorDepth = depth;
       this.rotor.setNextKinematicTranslation(pos(m.nodes[m.rotor], 0.011 - 0.029 * depth));
@@ -224,7 +255,7 @@ export class Physics {
         this.bridge.setNextKinematicRotation(yaw(this.clock * 1.2));
       }
       if (
-        (m.w === 6 || m.w === 9) &&
+        (m.w === 6 || m.w === 9) && this.clock>=this.fieldUntil &&
         this.bridgeClock < 0 &&
         this.balls.some((b) => dist(p, b.current) < 0.021)
       ) {
@@ -250,6 +281,15 @@ export class Physics {
     if (m.stars.includes(i) && !this.stars.has(i)) {
       this.stars.add(i);
       this.emit('star', i, this.stars.size);
+      if(m.dials){
+        // Isolate the marble on its star during the turn. All pads are
+        // 36.5 mm from the swept radius, beyond both wall and ball radii.
+        this.turning=m.stars.indexOf(i);
+        b.respawn=i;
+        b.place(m.nodes[i],m.radius+.0002);
+        b.body.setEnabled(false);
+        this.emit('turn',i,Math.sign(m.dials[this.turning].turn));
+      }
     }
     if (i === m.checkpoint && b.respawn !== i) {
       b.respawn = i;
@@ -263,7 +303,7 @@ export class Physics {
       this.switches.add(i);
       this.emit('switch', i);
     }
-    if (this.locked && !this.needed.length) {
+    if (this.locked && this.turning<0 && !this.needed.length) {
       this.locked = false;
       this.emit('gate', m.goal);
     }
@@ -282,6 +322,44 @@ export class Physics {
         this.emit('finish', b.goal);
       }
     }
+  }
+  private surfaceEffect(b:Ball,dt:number,idle:boolean,drag:number){
+    const m=this.maze;
+    // Use board coordinates and real time steps. Effects never change the
+    // height, teleport a marble or move an obstacle up through a player.
+    const pad=this.fields.find(p=>dist(p,b.current)<p.radius);
+    if(pad && !b.grounded)return drag;
+    if(!pad){b.field=-1;return drag}
+    const entering=b.field!==pad.i;
+    b.field=pad.i;
+    const {x,z,dx,dz,radius}=pad;
+    const v=b.body.linvel(),ox=b.current.x-x,oz=b.current.z-z;
+    const force=(ax:number,az:number)=>b.body.applyImpulse({x:.055*dt*ax,y:0,z:.055*dt*az},true);
+    if(entering)this.emit('field',pad.i);
+    switch(m.w){
+      case 0:return drag+4.5;
+      case 1:force(-ox*24,-oz*24);break;
+      case 2:{
+        const breeze=.32+.25*Math.sin(this.clock*3);
+        force(dx*breeze,dz*breeze);break;
+      }
+      case 3:{
+        const slip=(v.z*dx-v.x*dz)*9;
+        force(dz*slip,-dx*slip);break;
+      }
+      case 4:return idle?19:1.1;
+      case 5:if(entering)this.fieldUntil=this.clock+6;break;
+      case 6:if(entering && this.bridgeClock<0)this.fieldUntil=this.clock+8;break;
+      case 7:
+        if(entering && this.clock>=b.boostReady && v.x*dx+v.z*dz>.015){
+          force(dx*.081/dt,dz*.081/dt);
+          b.boostReady=this.clock+.8;
+        }
+        break;
+      case 8:force(-.72*oz/radius,.72*ox/radius);break;
+      case 9:if(entering)b.respawn=pad.i;break;
+    }
+    return drag;
   }
   private prepare(b: Ball, input: Point, dt: number) {
     const m = this.maze;
@@ -305,14 +383,16 @@ export class Physics {
     const ice = m.w === 4,
       space = m.w === 8;
     const idle = Math.hypot(this.gravity.local.x, this.gravity.local.z) < 0.08;
-    const resistance = ice ? 0.38 : idle ? 7 : 2.85;
+    let resistance = ice ? 0.38 : idle ? 7 : 2.85;
+    if(this.fields.length) resistance=this.surfaceEffect(b,dt,idle,resistance);
     b.body.setLinearDamping(resistance);
     b.body.setAngularDamping(resistance);
     if (space) b.body.setGravityScale(0.6, false);
     const v = b.body.linvel(),
       speed = Math.hypot(v.x, v.z);
     if (speed > 0.48) b.body.setLinvel({ x: (v.x * 0.48) / speed, y: v.y, z: (v.z * 0.48) / speed }, true);
-    if (idle && b.grounded && speed < 0.003 && b.body.isMoving() && m.bridge < 0) {
+    const driven=b.field>=0 && (m.w===1 || m.w===2 || m.w===8);
+    if (!driven && idle && b.grounded && speed < 0.003 && b.body.isMoving() && m.bridge < 0) {
       b.body.setLinvel(zero, false);
       b.body.setAngvel(zero, false);
     }
@@ -337,16 +417,18 @@ export class Physics {
     const v = b.body.linvel();
     b.speed = Math.hypot(v.x, v.z);
     b.grounded = false;
-    const hits: number[] = [];
+    const hits = this.contacts;
+    hits.length = 0;
     w.intersectionPairsWith(b.collider, (c) => {
       const i = this.sensors.get(c.handle);
       if (i !== undefined && w.intersectionPair(b.collider, c)) hits.push(i);
     });
-    for (const i of hits) if (!b.docked) this.collect(b, i);
-    if (b.docked) return;
+    for (const i of hits) if (!b.docked && this.turning<0) this.collect(b, i);
+    if (b.docked || this.turning>=0) return;
     if (b.current.y < -0.027 || b.current.length() > 0.6) {
       this.falls++;
       b.down = 0.46;
+      b.field=-1;
       b.body.setEnabled(false);
       b.speed = 0;
       this.emit(
@@ -372,10 +454,30 @@ export class Physics {
       });
     });
   }
+  private rotateDial(dt:number){
+    const i=this.turning, dial=this.maze.dials![i], pair=this.rings[i];
+    dial.elapsed+=dt;
+    // A short warning, then lower the latch before swinging the open sector.
+    dial.lift=clamp((dial.elapsed-.24)/.18);
+    const u=this.reduced?Number(dial.elapsed>=.48):clamp((dial.elapsed-.42)/1.02);
+    dial.angle=dial.turn*u*u*(3-2*u);
+    pair.latch.setNextKinematicTranslation({x:0,y:-.04*dial.lift,z:0});
+    pair.rail.setNextKinematicRotation(yaw(-dial.angle));
+    this.gravity.update({x:0,z:0},dt,14);
+    this.world.gravity=this.gravity.local;
+    this.world.step();
+    if(u<1)return;
+    dial.open=true;
+    this.turning=-1;
+    this.balls[0].place(this.maze.nodes[dial.star],this.maze.radius+.0002);
+    this.emit('align',dial.star,i+1);
+    if(!this.needed.length){this.locked=false;this.emit('gate',this.maze.goal)}
+  }
   step(input: Point, limit = 14) {
     if (this.won) return;
     const dt = this.world.timestep;
     this.clock += dt;
+    if(this.turning>=0){this.rotateDial(dt);return;}
     this.gravity.update(input, dt, limit);
     this.world.gravity = this.gravity.local;
     this.mechanisms(dt);

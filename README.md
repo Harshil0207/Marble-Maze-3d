@@ -4,9 +4,15 @@
 
 **Tilt. Navigate. Master the Maze.**
 
-A WebGL 2 tabletop puzzle with 500 Classic levels, ten worlds, and six modes. Everything needed at runtime is bundled locally. No login, analytics, ad network, purchases with real money, or API keys.
+A WebGL 2 tabletop puzzle with 500 Classic levels, ten worlds, and ten modes. Everything needed at runtime is bundled locally. No login, analytics, ad network, purchases with real money, or API keys.
 
-![Marble Maze 3D running in Chrome](docs/menu.png)
+## Browser screenshots
+
+| Home screen | Playing in landscape |
+|:---:|:---:|
+| [![Desktop menu with the wooden labyrinth and level selector](docs/screenshots/home.webp)](docs/screenshots/home.webp) | [![Oak maze with the timer above the board and controls on the right](docs/screenshots/oak.webp)](docs/screenshots/oak.webp) |
+
+Open **Levels** to revisit unlocked boards, or press **Play** to continue. In landscape, the controls sit beside the board to keep the maze visible.
 
 ## Play
 
@@ -29,16 +35,26 @@ Drag anywhere on the table and hold. Short movements give fine control. Release 
 
 ### Modes
 
-- **Classic** unlocks the next level, updates personal bests and earns coins. Open Levels and swipe horizontally to change worlds. Scroll vertically within each set of 50.
+- **Classic Hard** unlocks the next level, updates personal bests and earns coins. Open Levels and swipe horizontally to change worlds. Scroll vertically within each set of 50.
 - **Time Attack** gives a route-specific budget. Each star adds five seconds. Your record is the most time left.
 - **Zen** hides the gameplay clock. Unlimited retries.
 - **Daily Challenge** uses the UTC day as the common seed input. The first win of the day awards 100 coins. Win on consecutive days to build a streak.
-- **Endless** advances to a new seed after each success. A fall ends the sequence.
+- **Endless** gives you three lives per maze. A third fall restarts the board.
+- **Expert** requires all three stars and disables checkpoints.
+- **Hardcore** gives you three lives without hints or checkpoints.
+- **Perfect Run** requires all three stars within par, with three lives and no checkpoints.
+- **Living Labyrinth** rotates rings as you collect the three stars to open the centre.
 - **Local Challenge** alternates on one device with the same seed. The faster penalty-adjusted time at displayed precision wins. Stars and then falls break ties.
 
 In Classic, the first clear awards 20 coins. Your first three-star result earns another 30 and your first clean run earns 10. Improving an existing best time earns 10. Reopening a panel does not grant another reward. Tap the marble to change finish, table, trail or celebration. The palette opens board finishes. Cosmetics never change physics.
 
 ### The ten worlds
+
+The portrait view keeps the timer above the maze and the camera and hint controls within thumb reach. These captures show two board finishes and the celebration after a three-star world finish.
+
+| Bamboo Garden | Galaxy Maze | World complete |
+|:---:|:---:|:---:|
+| [![Level 101 on a pale bamboo board surrounded by leaves](docs/screenshots/bamboo.webp)](docs/screenshots/bamboo.webp) | [![Level 401 with violet walls and a starfield](docs/screenshots/galaxy.webp)](docs/screenshots/galaxy.webp) | [![Three-star result with gold confetti and a coin reward](docs/screenshots/victory.webp)](docs/screenshots/victory.webp) |
 
 | Levels | World | What to watch for |
 | --- | --- | --- |

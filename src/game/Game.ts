@@ -1,3 +1,12 @@
+import { FrameBudget } from './FrameBudget.ts';
+import {victory} from '../ui/victory.ts'
+import {habitat} from '../art/Habitat.ts';
+import {advance,pending,collect,recordWin} from './missions.ts';
+import {missionBoard} from '../ui/missions.ts';
+import {storageKey} from './save.ts';
+import {mount} from '../ui/showcase.ts';
+import {atlas,prize} from '../ui/atlas.ts';
+import {rules} from '../maze/worldRules.ts';
 import { CanvasRenderer } from '../art/CanvasRenderer.ts';
 import { Renderer } from '../art/Renderer.ts';
 import type { Maps } from '../art/Materials.ts';
@@ -5,8 +14,9 @@ import { AudioBus } from '../audio/Audio.ts';
 import { Input } from '../input/Input.ts';
 import { Physics } from '../physics/World.ts';
 import type { GameEvent } from '../physics/World.ts';
+import { livingCount } from '../maze/living.ts';
 import { generate, levelSeed } from '../maze/generate.ts';
-import { Store, empty, buy, decode, reward, clock, achievementInfo, today, modeLevel } from './save.ts';
+import { Store, prices, empty, buy, decode, reward, clock, achievementInfo, today, modeLevel } from './save.ts';
 import type { Mode, Category, Award, Settings, Result, Save } from './save.ts';
 import { Session } from './session.ts';
 import { home } from '../ui/icons.ts';
@@ -32,8 +42,18 @@ export class Game {
   award?: Award;
   page = 'home';
   stack: string[] = [];
+  private viewing=0;
+  private clearPreview?:()=>void;
   category: Category = 'skin';
   world = 0;
+  private mapping=false;
+  private mapScroll=new Map<number,number>();
+  private redrawWorld(direction=0){
+    const still=this.s.reduced||this.motionQuery.matches;
+    this.ui.querySelector('.levels')!.classList.toggle('mapping',this.mapping);
+    screen.updateWorld(this.ui,this.save,this.world,still?0:direction,this.worldScroll.get(this.world),this.pickMode);
+    atlas(this.ui,this.save,this.world,this.pickMode,direction,still,this.mapScroll.get(this.world));
+  }
   private worldScroll = new Map<number, number>();
   pickMode: Mode = 'classic';
   last = 0;
@@ -41,7 +61,11 @@ export class Game {
   private toastUntil = 0;
   private hintUntil = 0;
   private endDelay = 0;
-  private slow = 0;
+  private duration=0;
+  private milestone=false;
+  private budget = new FrameBudget();
+  private fullRateUntil = 0;
+  private lastScale = 1;
   private renderedAt = 0;
   private pendingSave?: Save;
   private lastWatch = '';
@@ -93,7 +117,46 @@ export class Game {
     this.toast.classList.add('visible');
     this.toastUntil = performance.now() + seconds * 1000;
   }
+  private claiming=false;
+  private async claim(token:string){
+    if(this.claiming||this.page!=='missions')return;
+    this.claiming=true;
+    const [day,index]=token.split('-').map(Number);
+    const run=()=>{
+      if(this.page!=='missions')return;
+      this.store.refresh();
+      const top=this.ui.querySelector('.ledger')!.scrollTop;
+      const old={missions:structuredClone(this.save.missions),coins:this.save.coins,owned:[...this.save.owned]};
+      const text=day===today()?collect(this.save,day,index):undefined;
+      const success=text&&this.store.write();
+      if(!success)Object.assign(this.save,old);
+      this.draw();
+      this.ui.querySelector('.ledger')!.scrollTop=top;
+      const message=this.ui.querySelector<HTMLElement>('.payout')!;
+      message.textContent=success?text!:text?'Save failed. Reward is still available.':'No reward available.';
+      if(success){
+        this.audio.cue('reward');
+        message.classList.add('paid');
+        if(!this.s.reduced&&!this.motionQuery.matches){
+          for(let i=0;i<12;i++){
+            const dot=document.createElement('i');dot.textContent='✦';message.append(dot);
+            const a=i*Math.PI/6;
+            const anim=dot.animate([{transform:'scale(.5)',opacity:1},{transform:'translate('+Math.cos(a)*115+'px,'+Math.sin(a)*62+'px) scale(1.4)',opacity:0}],{duration:740,easing:'ease-out'});
+            anim.onfinish=()=>dot.remove()
+          }
+        }
+      }
+    };
+    try{
+      if(navigator.locks)await navigator.locks.request(storageKey+'.claims',run);
+      else run();
+    }catch{this.notify('Could not open rewards. Please retry.')}
+    finally{this.claiming=false}
+  }
   private bind() {
+    window.addEventListener('storage',e=>{
+      if(e.key===storageKey&&this.store.refresh()&&['home','shop','missions','levels','medals','daily'].includes(this.page))this.draw()
+    });
     this.ui.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
       if (!b || b.disabled) return;
@@ -113,7 +176,11 @@ export class Game {
       }
       this.touchStart = undefined;
     });
-    this.ui.addEventListener('change', (e) => this.change(e.target as HTMLInputElement));
+    this.ui.addEventListener('change', (e) => {
+      const target=e.target as HTMLInputElement;
+      if(target.matches('.atlas-select'))this.handle('region:'+target.value);
+      else this.change(target)
+    });
     this.ui.addEventListener('input', (e) => {
       const f = e.target as HTMLInputElement;
       if (f.type === 'range') {
@@ -163,6 +230,7 @@ export class Game {
     this.persist();
     this.audio.sync();
     if (k === 'adaptive' || k === 'quality') {
+      this.budget.reset();
       this.renderer.setQuality(this.s.quality);
       this.reloadArt();
     }
@@ -171,6 +239,7 @@ export class Game {
   private applySettings() {
     document.body.dataset.table = String(this.save.selected.table);
     document.body.dataset.world = String(this.sim.maze.w);
+    habitat(this.session?this.sim.maze.w:-1);
     document.body.classList.toggle('contrast', this.s.contrast);
     document.body.classList.toggle('still', this.s.reduced);
   }
@@ -179,7 +248,7 @@ export class Game {
       theme = this.save.customFinish ? chosen.finish : this.sim.maze.w;
     this.renderer.load(this.sim, theme, chosen.skin, !this.session);
     const fx = this.renderer.tray!.fx;
-    fx.trail = chosen.trail;
+    fx.trail = chosen.trail===5?10+chosen.skin:chosen.trail;
     fx.burst = chosen.burst;
     this.dirty = true;
   }
@@ -194,8 +263,9 @@ export class Game {
     this.reloadArt();
     this.show('home');
   }
-  start(level: number, mode: Mode, sequence = 1, first?: Result, seed?: number, day = today()) {
+  start(level: number, mode: Mode, sequence = 1, first?: Result, seed?: number, day = today(), vault=false) {
     this.input.reset();
+    this.toast.classList.remove('visible');
     const previousWorld = this.sim.maze.w;
     const game = new Session(
       level,
@@ -204,8 +274,11 @@ export class Game {
       sequence,
       first,
       seed,
-      day,
+      day, vault,
     );
+    if(mode==='classic' && !vault && this.s.ghost && !this.s.reduced && !this.motionQuery.matches){
+      game.replay=this.save.ghosts.find(r=>r.level===level && r.seed===game.seed)?.path??'';
+    }
     if (previousWorld !== game.physics.maze.w && !this.s.reduced && !this.motionQuery.matches) {
       const old = getComputedStyle(document.body, '::before');
       const veil = document.createElement('div');
@@ -220,6 +293,7 @@ export class Game {
     this.sim?.dispose();
     this.sim = game.physics;
     this.session = game;
+    this.fullRateUntil = performance.now()+1000;
     this.award = undefined;
     this.input.center(2.4);
     this.retryDelay = 0.75;
@@ -263,6 +337,9 @@ export class Game {
   private tip() {
     const m = this.sim.maze,
       g = this.session!;
+    if(m.dials)return this.sim.stars.size===3?'Reach the center flag':'Find the next star · Hold camera to see all rings';
+    if (this.sim.vault) return 'Star Vault · Collect all three stars' + (m.key>=0?' + key':'')+(m.switches.length?' + switch':'');
+    if(g.replay && !this.s.reduced)return 'Race your ghost · '+clock(this.save.records['classic:'+g.level].time,true);
     if (m.extra) return 'Dock both marbles at their matching flags';
     if (g.mode === 'endless') return 'Three lives per maze · Keep your streak';
     if (g.mode === 'expert') return 'Collect all three stars before docking';
@@ -331,7 +408,7 @@ export class Game {
       s = this.s;
     this.input.reset();
     this.input.active = p === 'play';
-    if (!this.input.active) this.audio.rolling(0, 0);
+    if (!this.input.active) {this.audio.rolling(0, 0);this.audio.adapt(0,false,false);}
     document.body.classList.toggle('home', !g);
     document.body.classList.toggle('game', !!g);
     this.applySettings();
@@ -339,17 +416,28 @@ export class Game {
     let html = '';
     switch (p) {
       case 'home':
+        this.shownDay=today();
+        if(this.save.missions.day&&advance(this.save.missions,this.shownDay))this.persist();
         html = home(this.save.unlocked, this.save.coins, !s.mute);
+        break;
+      case 'missions':
+        this.store.refresh();
+        this.shownDay=today();this.lastCountdown=-1;
+        if(advance(this.save.missions,this.shownDay))this.persist();
+        html=missionBoard(this.save,this.shownDay);
         break;
       case 'play':
         html = screen.hud(this.sim.maze, s, g!.mode, g!.sequence, g!.first ? 2 : 1);
         break;
       case 'pause':
-        html = screen.pause(this.sim.maze, g!.mode);
+        html = screen.pause(this.sim.maze, g!.mode, this.sim.vault, this.save);
         break;
       case 'daily':
         this.shownDay=today(); this.lastCountdown=-1;
         html = screen.daily(this.save);
+        break;
+      case 'living':
+        html=screen.labyrinths(this.save);
         break;
       case 'modes':
         html = screen.modesList(this.save);
@@ -365,7 +453,7 @@ export class Game {
         html = screen.medals(this.save,this.pendingMedals);
         break;
       case 'shop':
-        html = screen.collection(this.save, this.category);
+        html = screen.collection(this.save, this.category,this.viewing);
         break;
       case 'reset':
         html = screen.confirmDialog(
@@ -382,7 +470,7 @@ export class Game {
         );
         break;
       case 'ending':
-        html = '<button class="skip" data-act="skip">Skip</button>';
+        html = (this.award&&this.duration?victory(g!.level,g!.score!.stars,this.award,this.milestone):'')+'<button class="skip" data-act="skip">Skip</button>';
         break;
       case 'results':
         html = screen.results(
@@ -393,14 +481,18 @@ export class Game {
           g!.first,
           g!.sequence,
           this.save,
-          g!.failed,
+          g!.failed, this.sim.vault,
         );
         break;
     }
     const active = document.activeElement as HTMLElement | null;
     const preserve = this.ui.dataset.page === p && active && this.ui.contains(active);
+    const refreshMissions=p==='missions'&&this.ui.dataset.page===p;
     this.ui.dataset.page = p;
+    this.clearPreview?.();this.clearPreview=undefined;
     this.ui.innerHTML = html;
+    if(refreshMissions)this.ui.querySelectorAll<HTMLElement>('.overlay,.missions').forEach(el=>el.style.animation='none');
+    if(p==='shop'&&this.category==='skin')this.clearPreview=mount(this.ui,this.viewing,this.s.reduced||this.motionQuery.matches);
     const panel = this.ui.querySelector<HTMLElement>('[role="dialog"]');
     if (panel) {
       panel.tabIndex = -1;
@@ -411,18 +503,26 @@ export class Game {
         : undefined;
       (replacement || panel).focus({preventScroll:true});
     }
-    if(p==='daily')this.dailyClock();
+    if(p==='daily'||p==='missions')this.dailyClock();
+    if(p==='home'&&pending(this.save.missions,today()))this.ui.querySelector('[data-act="missions"]')?.classList.add('due');
     this.input.stick = document.querySelector('#stick') ?? undefined;
     if (p === 'levels') {
-      screen.updateWorld(this.ui, this.save, this.world, 0, this.worldScroll.get(this.world),this.pickMode);
+      this.redrawWorld();
     }
     if (p === 'play') {
       this.last = 0;
-      this.lastWatch = '';
+      this.lastWatch = '';this.fieldTimer=-1;
       this.drawLives();
+      if(this.sim.maze.dials){
+        this.dialStatus();
+      }else if(this.sim.vault || g?.replay){
+        const badge=this.ui.querySelector<HTMLElement>('.rank')!;
+        badge.classList.add('challenge');
+        badge.textContent=this.sim.vault?'Star Vault':'Ghost race';
+      }
       this.ui.querySelector('#stars')!.innerHTML = screen.stars(this.sim.stars.size);
       const label = this.ui.querySelector('#tip')!;
-      label.textContent = this.tip();
+      label.textContent = this.sim.fields.length && this.runningTime<3 ? rules[this.sim.maze.w][1] : this.tip();
       label.classList.toggle('hide', this.hiddenTip);
       this.updateClock();
     }
@@ -456,9 +556,16 @@ export class Game {
       g = this.session,
       s = this.s;
     switch (a) {
+      case 'vault':
+        if(g?.mode==='classic' && (this.page==='results'||this.page==='pause'))
+          this.start(g.level,'classic',1,undefined,g.seed,g.day,!this.sim.vault);
+        break;
       case 'guide': document.querySelector<HTMLDialogElement>('#guide')?.showModal(); break;
       case 'start':
         this.start(this.save.unlocked, 'classic');
+        break;
+      case 'lab':
+        if(this.page==='living' && Number.isInteger(+v) && +v>0 && +v<=modeLevel(this.save,'living'))this.start(+v,'living');
         break;
       case 'mode':
         this.start(modeLevel(this.save,v as Mode), v as Mode);
@@ -489,13 +596,13 @@ export class Game {
             g.sequence,
             replay ? g.first : undefined,
             g.seed,
-            g.day,
+            g.day, this.sim.vault,
           );
         }
         break;
       case 'continue':
         if (g && this.page === 'results' && !g.failed)
-          this.start(Math.min(500, g.level + 1), g.mode, g.sequence + 1);
+          this.start(Math.min(g.mode==='living'?livingCount:500, g.level + 1), g.mode, g.sequence + 1);
         break;
       case 'pass':
         if (g?.score) this.start(g.level, 'local', 1, g.score, g.seed);
@@ -515,7 +622,7 @@ export class Game {
           if (this.sim.maze.level > 10) this.hintUntil = this.sceneTime + 8;
           if (this.sim.needed.length)
             this.notify(
-              this.sim.needed[0] === this.sim.maze.key
+              this.sim.maze.stars.includes(this.sim.needed[0]) ? 'Collect the glowing stars' : this.sim.needed[0] === this.sim.maze.key
                 ? 'Collect the gold key'
                 : 'Roll over the red switch',
             );
@@ -546,7 +653,10 @@ export class Game {
         this.pendingMedals=!this.pendingMedals;
         this.draw();
         break;
+      case 'collect':void this.claim(v);break;
+      case 'living':
       case 'settings':
+      case 'missions':
       case 'modes':
       case 'daily':
       case 'medals':
@@ -557,22 +667,37 @@ export class Game {
       case 'skins':
       case 'themes':
         this.category = a === 'skins' ? 'skin' : 'finish';
-        this.open('shop');
+        this.viewing=this.save.selected.skin;this.open('shop');
         break;
       case 'cat':
         this.category = v as Category;
         this.draw();
         break;
-      case 'buy':
+      case 'inspect': {
+        if(this.page!=='shop'||this.category!=='skin'||!Number.isInteger(+v)||prices.skin[+v]===undefined)break;
+        const scroll=this.ui.querySelector('.goods')!.scrollTop;
+        this.viewing=+v;this.draw();
+        this.ui.querySelector('.goods')!.scrollTop=scroll;
+        break;
+      }
+      case 'buy': {
+        if(this.page!=='shop')break;
+        const before={coins:this.save.coins,selected:{...this.save.selected},owned:[...this.save.owned],customFinish:this.save.customFinish};
         if (buy(this.save, this.category, +v)) {
+          if(!this.store.write()){
+            Object.assign(this.save,before);
+            this.notify('Cannot save selection. No coins spent.');
+            break;
+          }
+          if(this.category==='skin')this.viewing=+v;
           const scroll = this.ui.querySelector('.goods')!.scrollTop;
-          this.persist();
           this.reloadArt();
           this.draw();
           this.ui.querySelector('.goods')!.scrollTop = scroll;
           this.audio.cue('reward');
         }
         break;
+      }
       case 'autoTheme':
         this.save.customFinish = false;
         this.persist();
@@ -584,22 +709,42 @@ export class Game {
           g && ['time', 'local', 'zen', 'expert', 'perfect', 'hardcore'].includes(g.mode)
             ? g.mode
             : 'classic';
-        this.worldScroll.clear();
+        this.worldScroll.clear();this.mapScroll.clear();
         this.world = Math.floor((modeLevel(this.save,this.pickMode) - 1) / 50);
         this.open('levels');
         break;
       case 'level':
         if (+v <= Math.max(this.save.unlocked,modeLevel(this.save,this.pickMode))) this.start(+v, this.pickMode);
         break;
+      case 'chest': {
+        const n=Number(v),amount=prize(this.save,n);
+        if(!amount||this.page!=='levels'||!this.mapping||Math.ceil(n/50)!==this.world+1)break;
+        this.save.coins+=amount;
+        this.save.chests.push(n);
+        if(!this.store.write()){
+          this.save.coins-=amount;this.save.chests.pop();
+          this.notify('Could not save. Treasure is still available.');break;
+        }
+        this.mapScroll.set(this.world,this.ui.querySelector('.atlas')!.scrollTop);
+        this.redrawWorld();
+        this.ui.querySelector<HTMLElement>('.atlas')!.focus({preventScroll:true});
+        this.notify('Treasure +'+amount+' coins · Balance '+this.save.coins);
+        break;
+      }
+      case 'layout':
+      case 'region':
       case 'next':
       case 'prev': {
         const direction = a === 'next' ? 1 : -1;
-        const next = this.world + direction;
+        const next = a==='layout'?this.world:a==='region'?Number(v):this.world+direction;
+        if(!Number.isInteger(next))break;
         if (this.page !== 'levels' || next < 0 || next >= worlds.length) break;
-        this.worldScroll.set(this.world, this.ui.querySelector('.tiles')!.scrollTop);
-        this.world = next;
-        const still = this.s.reduced || this.motionQuery.matches;
-        screen.updateWorld(this.ui, this.save, next, still ? 0 : direction, this.worldScroll.get(next),this.pickMode);
+        if(this.mapping)this.mapScroll.set(this.world,this.ui.querySelector('.atlas')!.scrollTop);
+        else this.worldScroll.set(this.world,this.ui.querySelector('.tiles')!.scrollTop);
+        if(a==='layout')this.mapping=v==='map';
+        const delta=Math.sign(next-this.world);
+        this.world=next;
+        this.redrawWorld(delta);
         break;
       }
       case 'retry3d':
@@ -640,7 +785,23 @@ export class Game {
       }
     }
   }
+  private fieldTimer=-1;
   private updateClock() {
+    if(this.sim.fields.length && [5,6].includes(this.sim.maze.w)){
+      const left=Math.max(0,Math.ceil(this.sim.fieldUntil-this.sim.clock));
+      if(left!==this.fieldTimer){
+        this.fieldTimer=left;
+        const label=this.ui.querySelector<HTMLElement>('.rank')!;
+        if(left){
+          label.dataset.original=label.dataset.original??label.textContent!;
+          label.textContent=(this.sim.maze.w===5?'Arm ':'Ward ')+left+'s';
+          label.classList.add('challenge');
+        }else if(label.dataset.original){
+          label.textContent=label.dataset.original;
+          label.classList.toggle('challenge',!!this.session?.replay||this.sim.vault);
+        }
+      }
+    }
     const g = this.session!;
     if (g.mode === 'zen') return;
     const left=g.mode==='perfect'?Math.max(0,this.sim.maze.target-g.time):g.remaining;
@@ -651,6 +812,14 @@ export class Game {
       this.lastWatch = label;
       if (timed) this.ui.querySelector('#watch')!.classList.toggle('urgent', left <= 10);
     }
+  }
+  private dialStatus(){
+    const badge=this.ui.querySelector<HTMLElement>('.rank');
+    if(!badge)return;
+    const i=this.sim.turning, d=this.sim.maze.dials?.[i];
+    badge.classList.add('challenge');
+    badge.textContent=d?(d.turn>0?'↻ Turning':'↺ Turning'):
+      this.sim.stars.size===3?'Flag open':'Ring '+(this.sim.stars.size+1)+' of 3';
   }
   private event = (e: GameEvent) => {
     const { type, at, amount } = e,
@@ -667,20 +836,43 @@ export class Game {
       case 'star':
         this.ui.querySelector('#stars')!.innerHTML = screen.stars(amount);
         fx.celebrate(at, false);
+        if(this.sim.vault && amount<3)this.notify('Vault · '+amount+' / 3 stars',1);
         if (this.session!.mode === 'time') this.notify('+5 seconds', 1);
+        break;
+      case 'field': {
+        const w=this.sim.maze.w;
+        if(w===5||w===6||w===9){
+          const armed=this.sim.fieldUntil>this.sim.clock;
+          this.notify(w===5?'Arm lowered · 6s':w===6?(armed?'Bridge protected · 8s':'Wait for bridge reset'):'Crown saved',1.5);
+          if(armed||w===9)this.audio.tap(.11,390);
+        }
+        break;
+      }
+      case 'turn':
+        this.dialStatus();
+        this.audio.tap(.16,180);
+        this.notify('Ring '+this.sim.stars.size+(amount>0?' ↻ Clockwise':' ↺ Counterclockwise'),this.sim.reduced ? .45 : 1.4);
+        this.input.release();
+        break;
+      case 'align':
+        this.dialStatus();
+        this.audio.cue('switch');
+        this.notify('Aligned · Roll inward',1.2);
         break;
       case 'checkpoint':
         this.notify('Checkpoint saved', 1.3);
         fx.celebrate(at, false);
         break;
       case 'gate':
-        this.notify('Gate open', 1.2);
+        this.notify(this.sim.maze.dials?'All rings open · Reach the flag':'Gate open', 1.2);
         break;
       case 'key':
-        if (this.sim.locked) this.notify('Key found · Press the red switch', 2);
+        if(this.sim.vault && this.sim.stars.size<3)this.notify('Key found · Collect all stars');
+        else if (this.sim.locked) this.notify('Key found · Press the red switch', 2);
         break;
       case 'switch':
-        if (this.sim.locked) this.notify('Switch active · Find the key', 2);
+        if(this.sim.vault && this.sim.stars.size<3)this.notify('Switch active · Collect all stars');
+        else if (this.sim.locked) this.notify('Switch active · Find the key', 2);
         break;
       case 'crack':
         this.notify('Bridge collapsing', 1);
@@ -698,6 +890,9 @@ export class Game {
       m = this.sim.maze;
     if (!g.score || this.page !== 'play') return;
     if (!g.failed) {
+      this.store.refresh();
+      recordWin(this.save.missions,today(),g.mode,g.score);
+      const old=this.save.records['classic:'+g.level];
       this.award = reward(
         this.save,
         g.mode,
@@ -708,14 +903,24 @@ export class Game {
         m.target,
         !!m.extra,
         g.sequence,
-        !!g.first,
+        !!g.first,this.sim.vault,
       );
+      if(g.mode==='classic' && (!old || old.version!==this.award.best.version || g.score.time<old.time)){
+        this.save.ghosts=this.save.ghosts.filter(r=>r.level!==g.level);
+        if(g.time<600 && g.recording){
+          this.save.ghosts.push({level:g.level,version:this.award.best.version,seed:g.seed,path:g.recording});
+          this.save.ghosts=this.save.ghosts.slice(-12);
+        }
+      }
       this.persist();
       if (this.award.fresh.length)
         this.notify('Unlocked · ' + this.award.fresh.map((i) => achievementInfo[i][0]).join(' & '), 3.4);
       else this.toast.classList.remove('visible');
     }
-    this.endDelay = this.s.reduced ? 0 : g.failed ? 0.34 : 0.89;
+    this.milestone=g.mode==='classic'&&g.level%50===0&&!g.failed;
+    this.duration=this.s.reduced||this.motionQuery.matches||g.failed?0:this.milestone?3.1:2.15;
+    this.endDelay=this.duration;
+    if(this.duration)this.toast.classList.remove('visible');
     this.show('ending');
   }
   private frame = (now: number) => {
@@ -726,27 +931,38 @@ export class Game {
       this.toastUntil = 0;
     }
     if (this.resizing) {
+      habitat(this.session?this.sim.maze.w:-1);
       this.renderer.resize();
       this.resizing = false;
       this.dirty = true;
     }
     if (this.visible) {
-      if(this.page==='daily')this.dailyClock();
+      if(this.page==='daily'||this.page==='missions')this.dailyClock();
+      if(this.page==='home'&&this.shownDay!==today())this.draw();
       const playing = this.page === 'play',
         ending = this.page === 'ending';
       if (playing) {
         const g = this.session!,
           input = this.input.read();
+        this.sim.reduced=this.s.reduced || this.motionQuery.matches;
         g.update(dt, input, this.s.angle * (this.s.precision ? 0.58 : 1), this.event);
         this.updateClock();
-        if (g.started && !this.hiddenTip && (this.runningTime += dt) > 4) {
+        if(g.started && !this.hiddenTip){
+          const previous=this.runningTime;
+          this.runningTime+=dt;
+          if(this.sim.fields.length && previous<3 && this.runningTime>=3)
+            this.ui.querySelector('#tip')!.textContent=this.tip();
+        }
+        if (g.started && !this.hiddenTip && this.runningTime > (this.sim.fields.length?7:4)) {
           this.ui.querySelector('#tip')?.classList.add('hide');
           this.hiddenTip = true;
         }
         const ball = this.sim.balls.find((b) => b.grounded && !b.docked);
         this.audio.rolling(ball?.speed ?? 0, this.sim.maze.w);
+        this.audio.adapt(this.sim.stars.size, g.mode==='time' && g.remaining<10, g.started);
+        if(!this.s.ghost || this.s.reduced || this.motionQuery.matches){g.replay='';this.sim.ghost=undefined;}
         if (g.restartNeeded && (this.retryDelay -= Math.min(dt, 0.1)) <= 0) {
-          this.start(g.level, g.mode, g.sequence, g.first, g.seed, g.day);
+          this.start(g.level, g.mode, g.sequence, g.first, g.seed, g.day,this.sim.vault);
         } else if (g.score) this.complete();
       } else if (ending && (this.endDelay -= dt) <= 0) {
         this.show('results');
@@ -754,13 +970,32 @@ export class Game {
       }
       const menuFrame =
         this.page === 'home' &&
-        !this.s.reduced &&
-        now - this.renderedAt >= (this.renderer.quality === 0 ? 31 : 0);
-      if (playing || ending || menuFrame || this.dirty) {
+        !this.s.reduced && !this.motionQuery.matches &&
+        now - this.renderedAt >= (this.renderer.quality === 0 ? 48 : 31);
+      const elapsed=this.duration-this.endDelay;
+      this.renderer.victory=this.page==='ending'&&this.duration?Math.sin(Math.PI*Math.min(1,elapsed/this.duration))**2*(this.milestone?1:.78):0;
+      if(this.page==='ending'&&this.duration){
+        const t=clamp((elapsed-.48)/.88);
+        this.ui.querySelectorAll<HTMLElement>('[data-total]').forEach(el=>el.textContent=String(Math.round(Number(el.dataset.total)*(1-(1-t)**3))));
+      }
+      if (playing && this.lastScale !== this.input.view.scale) {
+        this.lastScale = this.input.view.scale;
+        this.fullRateUntil = now + 750;
+      }
+      const active = playing && !!this.session?.started;
+      if (active && this.s.adaptive) {
+        const q = this.budget.sample(dt,this.renderer.quality,this.s.quality);
+        if (q !== this.renderer.quality) {
+          this.renderer.setQuality(q);
+          this.dirty = true;
+        }
+      }
+      const boardFrame = playing && (active || now < this.fullRateUntil || now-this.renderedAt >= 80);
+      if (boardFrame || ending || menuFrame || this.dirty) {
         const frameDt = (now - this.renderedAt) / 1000;
         this.renderedAt = now;
         const anim = playing || ending || this.page === 'home';
-        const delta = anim ? Math.min(this.page === 'home' ? frameDt : dt, 0.08) : 0;
+        const delta = anim ? Math.min(frameDt, 0.08) : 0;
         this.sceneTime += delta;
         this.renderer.render(
           delta,
@@ -772,14 +1007,6 @@ export class Game {
           !!this.session?.started,
         );
         this.dirty = false;
-        if (anim && this.s.adaptive && dt > 0 && dt < 0.45 && this.renderer.quality > 0) {
-          this.slow = clamp(this.slow + (dt > 0.039 ? dt : -dt * 1.8), 0, 5);
-          if (this.slow >= 3.3) {
-            this.renderer.setQuality(this.renderer.quality - 1);
-            this.slow = 0;
-            this.dirty = true;
-          }
-        }
       }
     }
     requestAnimationFrame(this.frame);
